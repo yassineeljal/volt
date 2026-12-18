@@ -14,3 +14,9 @@
 - iOS app v0.1: onboarding with recovery key, password and biometric unlock, list, search, detail,
   editor, password and passphrase generator, expiring clipboard, privacy cover, auto-lock.
 - `make test-ui`: a UI test of the main journey.
+- One-time codes (RFC 6238) from an `otpauth://` link or a base32 secret, with a countdown.
+- Password history, 20 entries per item.
+- Import of Bitwarden JSON, Chrome CSV and Volt exports. Encrypted or cleartext export, both
+  behind the master password.
+- Settings: lock delay, clipboard delay, biometrics, master password change, about and licenses.
+- French translation, checked by `make lint`, and an accessibility audit in the UI tests.

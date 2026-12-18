@@ -8,6 +8,7 @@ struct ItemEditorView: View {
     @State private var draft: ItemDraft
     @State private var isGenerating = false
     @State private var isRevealed = false
+    @State private var isCodeRevealed = false
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -58,27 +59,28 @@ struct ItemEditorView: View {
             TextField("Username", text: $draft.username)
                 .keptOutOfSystemPasswords()
             HStack {
-                Group {
-                    if isRevealed {
-                        TextField("Password", text: $draft.password)
-                            .keptOutOfSystemPasswords()
-                    } else {
-                        SecureField("Password", text: $draft.password)
-                            .keptOutOfSystemPasswords()
-                    }
-                }
-                Button(
-                    isRevealed ? "Hide" : "Reveal",
-                    systemImage: isRevealed ? "eye.slash" : "eye"
-                ) { isRevealed.toggle() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+                SecretField("Password", text: $draft.password, isRevealed: isRevealed)
+                RevealButton(isRevealed: $isRevealed)
             }
             Button("Generate a password", systemImage: "dice") { isGenerating = true }
             TextField("Websites, one per line", text: $draft.urls, axis: .vertical)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
+        }
+        Section {
+            HStack {
+                SecretField(
+                    "One-time code setup key", text: $draft.totp, isRevealed: isCodeRevealed)
+                RevealButton(isRevealed: $isCodeRevealed)
+            }
+        } footer: {
+            if draft.isOneTimeCodeAcceptable {
+                Text("Paste the setup key or the otpauth link given by the website.")
+            } else {
+                Text("This setup key cannot be read.")
+                    .foregroundStyle(.red)
+            }
         }
     }
 

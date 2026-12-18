@@ -5,7 +5,7 @@ a self-hostable Go server.
 
 > **Learning project, never audited.** Do not put real secrets in it.
 
-**Status: Sprint 3 (app v0.1).** The iOS app creates a vault, unlocks it and manages items. There is no sync or AutoFill yet, and Face ID has only run in the simulator, not on a real device.
+**Status: Sprint 4 (app v0.2).** The iOS app creates a vault, unlocks it and manages items, with one-time codes, password history, import (Bitwarden JSON, Chrome CSV), export and a French translation. There is no sync or AutoFill yet, and Face ID has only run in the simulator, not on a real device.
 
 ## Development
 

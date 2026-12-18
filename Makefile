@@ -30,6 +30,7 @@ lint:
 	cd tools/vectors && golangci-lint run --config ../../server/.golangci.yml ./...
 	swiftlint --strict
 	swift format lint --strict --recursive apple/VoltKit/Sources apple/VoltKit/Tests apple/VoltKit/Package.swift apple/Volt apple/VoltAutoFill apple/VoltUITests
+	python3 tools/check-localizations.py
 
 run:
 	cd server && go run ./cmd/volt-server

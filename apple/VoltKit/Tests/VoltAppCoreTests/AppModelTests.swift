@@ -209,5 +209,86 @@ private func draft(_ name: String) -> ItemDraft {
     var note = ItemDraft(item)
     note.type = .note
     #expect(note.item().password == nil && note.item().urls.isEmpty)
-    #expect(note.item().totp == item.totp)
+    #expect(note.item().totp == nil)
+}
+
+@MainActor @Test func changesTheMasterPassword() async throws {
+    let harness = try Harness()
+    let model = try await harness.unlockedModel()
+    await model.setBiometricUnlock(true)
+    let next = "another long passphrase"
+
+    #expect(await !model.changePassword(current: master, new: "short", confirmation: "short"))
+    #expect(model.failure == .weakPassword)
+    #expect(await !model.changePassword(current: master, new: next, confirmation: next + "!"))
+    #expect(model.failure == .passwordMismatch)
+    #expect(await !model.changePassword(current: "wrong", new: next, confirmation: next))
+    #expect(model.failure == .wrongPassword)
+    #expect(await model.changePassword(current: master, new: next, confirmation: next))
+
+    await model.lock()
+    #expect(model.canUseBiometrics)
+    await model.unlock(password: master)
+    #expect(model.failure == .wrongPassword)
+    await model.unlock(password: next)
+    #expect(model.screen == .unlocked)
+}
+
+@MainActor @Test func exportsAndImportsBack() async throws {
+    let harness = try Harness()
+    let model = try await harness.unlockedModel()
+    await model.save(draft("GitHub"), id: nil)
+    let key = "export passphrase 1"
+
+    #expect(await model.export(masterPassword: "no", exportPassword: nil, confirmation: "") == nil)
+    #expect(model.failure == .wrongPassword)
+    #expect(
+        await model.export(masterPassword: master, exportPassword: "weak", confirmation: "weak")
+            == nil)
+    #expect(model.failure == .weakPassword)
+
+    let export = try #require(
+        await model.export(masterPassword: master, exportPassword: key, confirmation: key))
+    #expect(await model.importItems(from: export.file) == .passwordRequired)
+    #expect(model.failure == nil)
+    #expect(await model.importItems(from: export.file, password: "not it") == nil)
+    #expect(model.failure == .wrongPassword)
+    #expect(
+        await model.importItems(from: export.file, password: key)
+            == .imported(.init(added: 1, skipped: 0)))
+    #expect(model.entries.map(\.item.name) == ["GitHub", "GitHub"])
+
+    #expect(await model.importItems(from: Data("nonsense".utf8)) == nil)
+    #expect(model.failure == .importUnrecognized)
+}
+
+@MainActor @Test func readsAnImportFileWithinTheSizeLimit() async throws {
+    let harness = try Harness()
+    let model = try await harness.unlockedModel()
+    let url = URL.temporaryDirectory.appending(path: "volt-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: url) }
+
+    try Data("hello".utf8).write(to: url)
+    #expect(await model.readImportFile(at: url) == Data("hello".utf8))
+    try Data(count: 11 * 1024 * 1024).write(to: url)
+    #expect(await model.readImportFile(at: url) == nil)
+    #expect(model.failure == .importTooLarge)
+}
+
+@Test func draftsRefuseAnUnreadableOneTimeCode() {
+    var draft = ItemDraft()
+    draft.name = "Site"
+    draft.totp = "not a secret!"
+    #expect(!draft.isValid)
+    draft.totp = " GEZDGNBV "
+    #expect(draft.isValid)
+    #expect(draft.item().totp == "GEZDGNBV")
+    draft.type = .note
+    #expect(draft.item().totp == nil)
+
+    // An imported value that Volt cannot read is kept while other fields change.
+    var imported = ItemDraft(Item(name: "Steam", totp: "steam://GEZDGNBV"))
+    imported.name = "Steam account"
+    #expect(imported.isValid)
+    #expect(imported.item().totp == "steam://GEZDGNBV")
 }
