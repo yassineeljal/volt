@@ -12,22 +12,38 @@ struct ItemDetailView: View {
         let item = entry.item
         Form {
             if let username = item.username {
-                FieldRow(title: "Username", value: username)
+                FieldRow(title: Text("Username"), value: username)
             }
             if let password = item.password {
-                FieldRow(title: "Password", value: password, isHidden: true)
+                FieldRow(title: Text("Password"), value: password, isHidden: true)
+            }
+            if let setup = item.totp {
+                OneTimeCodeRow(setup: setup)
             }
             ForEach(item.urls, id: \.self) { url in
-                FieldRow(title: "Website", value: url)
+                FieldRow(title: Text("Website"), value: url)
             }
             if let notes = item.notes {
-                FieldRow(title: "Notes", value: notes, isHidden: item.type == .note)
+                FieldRow(title: Text("Notes"), value: notes, isHidden: item.type == .note)
             }
             ForEach(Array(item.custom.enumerated()), id: \.offset) { _, field in
-                FieldRow(title: "\(field.key)", value: field.value, isHidden: field.isHidden)
+                // The name was typed by the user: it is not a key to translate.
+                FieldRow(
+                    title: Text(verbatim: field.key), value: field.value, isHidden: field.isHidden)
             }
             if !item.tags.isEmpty {
                 LabeledContent("Tags", value: item.tags.joined(separator: ", "))
+            }
+            if !item.passwordHistory.isEmpty {
+                Section {
+                    DisclosureGroup("Password history") {
+                        ForEach(Array(item.passwordHistory.enumerated()), id: \.offset) { row in
+                            FieldRow(
+                                title: Text("Replaced on \(date(row.element.changedAt))"),
+                                value: row.element.value, isHidden: true)
+                        }
+                    }
+                }
             }
             Section {
                 Button("Delete item", role: .destructive) { isConfirmingDeletion = true }
@@ -46,21 +62,27 @@ struct ItemDetailView: View {
             }
         }
     }
+
+    private func date(_ seconds: Int64) -> String {
+        Date(timeIntervalSince1970: TimeInterval(seconds))
+            .formatted(date: .abbreviated, time: .shortened)
+    }
 }
 
 /// A value with its copy button, masked until asked for when it is secret.
 private struct FieldRow: View {
-    let title: LocalizedStringKey
+    let title: Text
     let value: String
     var isHidden = false
 
     @State private var isRevealed = false
     @State private var copyCount = 0
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         HStack {
             VStack(alignment: .leading) {
-                Text(title)
+                title
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if isHidden && !isRevealed {
@@ -73,13 +95,10 @@ private struct FieldRow: View {
             }
             Spacer()
             if isHidden {
-                Button(
-                    isRevealed ? "Hide" : "Reveal",
-                    systemImage: isRevealed ? "eye.slash" : "eye"
-                ) { isRevealed.toggle() }
+                RevealButton(isRevealed: $isRevealed)
             }
             Button("Copy", systemImage: "doc.on.doc") {
-                Clipboard.copy(value)
+                Clipboard.copy(value, expiringIn: model.clipboardSeconds)
                 copyCount += 1
             }
         }

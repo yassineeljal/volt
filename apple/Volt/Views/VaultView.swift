@@ -84,17 +84,25 @@ private struct EntryRow: View {
     let entry: VaultSession.Entry
 
     var body: some View {
-        Label {
-            VStack(alignment: .leading) {
-                Text(entry.item.name)
-                if let username = entry.item.username {
-                    Text(username)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        HStack {
+            Label {
+                VStack(alignment: .leading) {
+                    Text(entry.item.name)
+                    if let username = entry.item.username {
+                        Text(username)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+            } icon: {
+                Image(systemName: entry.item.type == .login ? "key" : "note.text")
             }
-        } icon: {
-            Image(systemName: entry.item.type == .login ? "key" : "note.text")
+            if entry.item.totp != nil {
+                Spacer()
+                Image(systemName: "clock")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Has a one-time code")
+            }
         }
         .tag(entry.id)
     }

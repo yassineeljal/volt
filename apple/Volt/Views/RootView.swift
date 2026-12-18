@@ -40,6 +40,13 @@ struct FailureText: View {
         case .wrongPassword: "Wrong password."
         case .biometricsFailed: "Biometric unlock is not available. Use your password."
         case .storage: "The vault could not be read or written."
+        case .importUnrecognized:
+            "This is not a Volt, Bitwarden JSON or Chrome CSV export."
+        case .importDamaged: "This file is damaged. Nothing was imported."
+        case .importTooLarge: "This file is too large to be imported."
+        case .importTooNew: "This file was made by a newer version of Volt."
+        case .importEncryptedElsewhere:
+            "This export is encrypted. Export it again without encryption."
         }
     }
 }

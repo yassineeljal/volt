@@ -26,3 +26,32 @@ extension VaultSession {
         public let corrupted: [UUID]
     }
 }
+
+extension VaultSession {
+    public func contents() throws -> Contents {
+        let keys = try requireKeys()
+        var entries: [Entry] = []
+        var corrupted: [UUID] = []
+        for stored in try store.items() where !stored.isDeleted {
+            do {
+                entries.append(Entry(id: stored.id, item: try keys.open(stored)))
+            } catch {
+                corrupted.append(stored.id)
+            }
+        }
+        entries.sort { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
+        return Contents(entries: entries, corrupted: corrupted)
+    }
+
+    /// Entries whose name, username, URL or tag contains `query`, ignoring case and accents.
+    /// With `tag`, only entries carrying it. Runs in memory: no index is stored.
+    public func search(_ query: String, tag: String? = nil) throws -> [Entry] {
+        try contents().entries.filter { $0.matches(query, tag: tag) }
+    }
+
+    /// Tags in use, sorted.
+    public func tags() throws -> [String] {
+        let all = try contents().entries.flatMap(\.item.tags)
+        return Set(all).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}

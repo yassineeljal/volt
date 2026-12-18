@@ -16,6 +16,16 @@ enum AdditionalData {
         header("volt/vk-recovery/v1", vaultID: vaultID, formatVersion: formatVersion)
     }
 
+    static func export(version: UInt8, parameters: KDFParameters) -> Data {
+        var data = Data("volt/export/v1".utf8)
+        data.append(version)
+        data.append(parameters.algorithm.rawValue)
+        append(parameters.memoryKiB, to: &data)
+        append(parameters.iterations, to: &data)
+        data.append(parameters.parallelism)
+        return data
+    }
+
     static func item(vaultID: UUID, formatVersion: UInt8, itemID: UUID, revision: UInt64) -> Data {
         var data = header("volt/item/v1", vaultID: vaultID, formatVersion: formatVersion)
         withUnsafeBytes(of: itemID.uuid) { data.append(contentsOf: $0) }

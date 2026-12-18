@@ -1,4 +1,5 @@
 import Foundation
+import VoltTools
 import VoltVault
 
 /// The editable form of an item. Fields the editor does not show are kept as they are.
@@ -12,6 +13,8 @@ public struct ItemDraft: Equatable, Sendable {
     /// Separated by commas.
     public var tags: String
     public var notes: String
+    /// An `otpauth://` URI or a base32 secret.
+    public var totp: String
     private let original: Item?
 
     public init(_ item: Item? = nil) {
@@ -23,10 +26,19 @@ public struct ItemDraft: Equatable, Sendable {
         urls = item?.urls.joined(separator: "\n") ?? ""
         tags = item?.tags.joined(separator: ", ") ?? ""
         notes = item?.notes ?? ""
+        totp = item?.totp ?? ""
     }
 
     public var isValid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (type != .login || isOneTimeCodeAcceptable)
+    }
+
+    /// Empty, readable, or left as it was: an imported value Volt cannot read does not block
+    /// the other fields.
+    public var isOneTimeCodeAcceptable: Bool {
+        let setup = totp.trimmingCharacters(in: .whitespacesAndNewlines)
+        return setup.isEmpty || TOTP(setup) != nil || totp == original?.totp
     }
 
     public func item() -> Item {
@@ -37,6 +49,8 @@ public struct ItemDraft: Equatable, Sendable {
         item.username = type == .login && !username.isEmpty ? username : nil
         item.password = type == .login && !password.isEmpty ? password : nil
         item.urls = type == .login ? Self.split(urls, on: "\n") : []
+        let setup = totp.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.totp = type == .login && !setup.isEmpty ? setup : nil
         item.tags = Self.split(tags, on: ",")
         item.notes = notes.isEmpty ? nil : notes
         return item

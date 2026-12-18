@@ -23,6 +23,11 @@ public final class AppModel {
         case wrongPassword
         case biometricsFailed
         case storage
+        case importUnrecognized
+        case importDamaged
+        case importTooLarge
+        case importTooNew
+        case importEncryptedElsewhere
     }
 
     public private(set) var screen = Screen.loading
@@ -41,45 +46,27 @@ public final class AppModel {
         didSet { environment.defaults.set(autoLockSeconds, forKey: Key.autoLockSeconds) }
     }
 
-    /// What the model needs from the outside, replaceable in tests.
-    public struct Environment {
-        public var defaults: UserDefaults
-        public var bootID: String
-        public var now: () -> Date
-        public var instant: () -> ContinuousClock.Instant
-        public var newParameters: @Sendable () throws -> KDFParameters
-
-        public init(
-            defaults: UserDefaults = .standard,
-            bootID: String = LockPolicy.currentBootID(),
-            now: @escaping () -> Date = { Date() },
-            instant: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now },
-            newParameters: @escaping @Sendable () throws -> KDFParameters = {
-                try KDFParameters.calibrated()
-            }
-        ) {
-            self.defaults = defaults
-            self.bootID = bootID
-            self.now = now
-            self.instant = instant
-            self.newParameters = newParameters
-        }
+    /// How long a copied value stays on the clipboard.
+    public var clipboardSeconds: Int {
+        didSet { environment.defaults.set(clipboardSeconds, forKey: Key.clipboardSeconds) }
     }
 
     private enum Key {
         static let autoLockSeconds = "autoLockSeconds"
+        static let clipboardSeconds = "clipboardSeconds"
         static let passwordUnlock = "passwordUnlock"
         static let recoveryPending = "recoveryPending"
     }
 
-    private let session: VaultSession
-    private let environment: Environment
+    let session: VaultSession
+    let environment: Environment
     private var backgroundedAt: ContinuousClock.Instant?
 
     public init(session: VaultSession, environment: Environment = Environment()) {
         self.session = session
         self.environment = environment
         autoLockSeconds = environment.defaults.object(forKey: Key.autoLockSeconds) as? Int ?? 60
+        clipboardSeconds = environment.defaults.object(forKey: Key.clipboardSeconds) as? Int ?? 60
     }
 
     public var visibleEntries: [VaultSession.Entry] {
@@ -95,6 +82,8 @@ public final class AppModel {
     // MARK: - Creation and unlock
 
     public func start() async {
+        // Left behind if the app was killed during an export.
+        discardStagedExport()
         do {
             if try await session.hasVault() {
                 await refreshLockOptions()
@@ -184,6 +173,7 @@ public final class AppModel {
         selectedTag = nil
         backgroundedAt = nil
         canUseBiometrics = false
+        discardStagedExport()
         // Nothing below may change the screen: the user can already be unlocking again.
         screen = .locked
         await session.lock()
@@ -238,7 +228,7 @@ public final class AppModel {
         if case .recovery = screen { true } else { false }
     }
 
-    private func rememberPasswordUnlock() {
+    func rememberPasswordUnlock() {
         let unlock = LockPolicy.PasswordUnlock(date: environment.now(), bootID: environment.bootID)
         environment.defaults.set(try? JSONEncoder().encode(unlock), forKey: Key.passwordUnlock)
     }
@@ -264,7 +254,7 @@ public final class AppModel {
         }
     }
 
-    private func reload() async throws {
+    func reload() async throws {
         let contents = try await session.contents()
         // The vault may have been locked while waiting.
         guard screen == .unlocked else { return }
@@ -273,7 +263,7 @@ public final class AppModel {
     }
 
     /// Runs one operation at a time and turns its error into something to show.
-    private func run(_ operation: () async throws -> Void) async {
+    func run(_ operation: () async throws -> Void) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
@@ -288,6 +278,8 @@ public final class AppModel {
             failure = .biometricsFailed
         } catch VaultError.locked {
             // Locked while the operation was waiting.
+        } catch let error as ImportError {
+            failure = Failure(error)
         } catch {
             failure = .storage
         }

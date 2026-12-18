@@ -11,6 +11,7 @@ KEK ── HKDF(info="vk-wrap/v1")  → wrapping key, wraps the VK (32 random by
 KEK ── HKDF(info="auth/v1")     → authentication key, sent to the server
 VK  ── HKDF(info="item-enc/v1") → item key
 recovery key (16 random bytes) ── HKDF(info="recovery/v1") → wraps a second copy of the VK
+export password ─Argon2id→ 32 B ── HKDF(info="export/v1") → key of an encrypted export
 ```
 
 HKDF is HKDF-SHA256 with an empty salt and a 32-byte output.
@@ -37,6 +38,7 @@ is `nonce (24) ‖ ciphertext ‖ tag (16)`.
 | Wrapped VK | sealed box | `"volt/vk-wrap/v1"` ‖ vault_id ‖ format_version ‖ alg ‖ m ‖ t ‖ p |
 | Recovery copy of the VK | sealed box | `"volt/vk-recovery/v1"` ‖ vault_id ‖ format_version |
 | Item | format_version ‖ sealed box | `"volt/item/v1"` ‖ vault_id ‖ format_version ‖ item_id ‖ rev |
+| Encrypted export | sealed box | `"volt/export/v1"` ‖ version ‖ alg ‖ m ‖ t ‖ p |
 
 AAD encoding: the label in ASCII without terminator, then fixed-width fields.
 
@@ -85,6 +87,39 @@ Writers emit UTF-8 with keys sorted, no whitespace and no escaping of `/`, `<`, 
 `username`, `password`, `notes` and `totp` are omitted when absent; arrays are always present.
 Timestamps are integer Unix seconds. Readers must not depend on the exact bytes: the AEAD
 authenticates the content as stored.
+
+### One-time codes
+
+`totp` holds what the user or an importer provided: an `otpauth://totp/` URI (`secret`, and
+optionally `algorithm` = SHA1, SHA256 or SHA512, `digits` = 6 to 8, `period` = 1 to 300 seconds)
+or a bare base32 secret, which means SHA1, 6 digits and 30 seconds. Readers accept both, ignore
+case, spaces, hyphens and padding in the secret, and keep a value they cannot read. Codes follow
+RFC 6238.
+
+### Password history
+
+When a non-empty password is replaced or removed, the former one is put first in
+`password_history`, newest first. Writers keep 20 entries at most.
+
+## Export files
+
+An export is a JSON object. In clear:
+
+```json
+{"format": "volt-export", "version": 1, "items": [ …item contents as above… ]}
+```
+
+Encrypted, `items` is replaced by the KDF parameters and one sealed box (both base64):
+
+```json
+{"format": "volt-export", "version": 1,
+ "kdf": {"alg": 1, "m": 65536, "t": 3, "p": 1, "salt": "…"},
+ "data": "…"}
+```
+
+`data` opens to `{"items": [ … ]}`. The export has its own password and salt, and the same
+parameter bounds as a vault. `version` here is the export version, not the vault format version.
+Exports carry no item id and no revision: importing adds new items.
 
 ## Revisions
 

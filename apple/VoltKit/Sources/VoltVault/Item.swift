@@ -85,6 +85,15 @@ public struct Item: Codable, Equatable, Sendable {
         self.createdAt = createdAt
     }
 
+    public static let passwordHistoryLimit = 20
+
+    /// Keeps the password of `previous` in the history if this version replaces or removes it.
+    mutating func recordPasswordChange(from previous: Item, at date: Date) {
+        guard let former = previous.password, !former.isEmpty, former != password else { return }
+        let entry = PreviousPassword(value: former, changedAt: Int64(date.timeIntervalSince1970))
+        passwordHistory = Array(([entry] + passwordHistory).prefix(Self.passwordHistoryLimit))
+    }
+
     enum CodingKeys: String, CodingKey {
         case type, name, username, password, urls, notes, totp, tags, custom
         case passwordHistory = "password_history"

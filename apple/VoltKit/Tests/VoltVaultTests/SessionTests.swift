@@ -65,7 +65,7 @@ import Testing
     let (session, _) = try await newVault(store)
     let id = try await session.add(sample)
     var changed = sample
-    changed.password = "new"
+    changed.name = "new"
     try await session.update(id: id, with: changed)
     #expect(store.item(id: id)?.revision == 2)
     #expect(try await session.item(id: id) == changed)

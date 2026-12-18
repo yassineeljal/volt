@@ -3,7 +3,7 @@ import VoltCrypto
 
 /// The only owner of the unlocked keys.
 public actor VaultSession {
-    private let store: any Store
+    let store: any Store
     private let biometrics: (any BiometricKeyStore)?
     private var keys: SessionKeys?
     /// Changes on every lock, so that a biometric prompt answered afterwards does not unlock.
@@ -117,6 +117,11 @@ public actor VaultSession {
         try rewrap(vaultKey, in: meta, password: new, parameters: parameters)
     }
 
+    /// Throws if this is not the master password. Asked again before sensitive operations.
+    public func verifyPassword(_ password: SecretBytes) throws {
+        try unwrap(requireMeta(), password: password).wipe()
+    }
+
     /// For a forgotten password.
     public func resetPassword(
         recoveryKey: RecoveryKey, new: SecretBytes, parameters: KDFParameters
@@ -178,13 +183,23 @@ public actor VaultSession {
     @discardableResult
     public func add(_ item: Item) throws -> UUID {
         let keys = try requireKeys()
+        let stored = try newItem(item, keys: keys)
+        try store.write(meta: nil, items: [stored])
+        return stored.id
+    }
+
+    /// Adds them all in one write: all or nothing.
+    public func add(contentsOf items: [Item]) throws {
+        let keys = try requireKeys()
+        try store.write(meta: nil, items: items.map { try newItem($0, keys: keys) })
+    }
+
+    private func newItem(_ item: Item, keys: SessionKeys) throws -> StoredItem {
         let id = UUID()
-        let stored = StoredItem(
+        return StoredItem(
             id: id, revision: 1, serverRevision: nil,
             blob: try keys.seal(item, id: id, revision: 1),
             updatedAt: Date(), isDeleted: false, isDirty: true)
-        try store.write(meta: nil, items: [stored])
-        return id
     }
 
     public func item(id: UUID) throws -> Item {
@@ -195,9 +210,15 @@ public actor VaultSession {
     public func update(id: UUID, with item: Item) throws {
         let keys = try requireKeys()
         var stored = try requireLiveItem(id)
+        var item = item
+        let now = Date()
+        // A damaged item can still be replaced; there is then no former password to keep.
+        if let previous = try? keys.open(stored) {
+            item.recordPasswordChange(from: previous, at: now)
+        }
         stored.revision += 1
         stored.blob = try keys.seal(item, id: id, revision: stored.revision)
-        stored.updatedAt = Date()
+        stored.updatedAt = now
         stored.isDirty = true
         try store.write(meta: nil, items: [stored])
     }
@@ -218,33 +239,6 @@ public actor VaultSession {
         try store.write(meta: nil, items: [stored])
     }
 
-    public func contents() throws -> Contents {
-        let keys = try requireKeys()
-        var entries: [Entry] = []
-        var corrupted: [UUID] = []
-        for stored in try store.items() where !stored.isDeleted {
-            do {
-                entries.append(Entry(id: stored.id, item: try keys.open(stored)))
-            } catch {
-                corrupted.append(stored.id)
-            }
-        }
-        entries.sort { $0.item.name.localizedStandardCompare($1.item.name) == .orderedAscending }
-        return Contents(entries: entries, corrupted: corrupted)
-    }
-
-    /// Entries whose name, username, URL or tag contains `query`, ignoring case and accents.
-    /// With `tag`, only entries carrying it. Runs in memory: no index is stored.
-    public func search(_ query: String, tag: String? = nil) throws -> [Entry] {
-        try contents().entries.filter { $0.matches(query, tag: tag) }
-    }
-
-    /// Tags in use, sorted.
-    public func tags() throws -> [String] {
-        let all = try contents().entries.flatMap(\.item.tags)
-        return Set(all).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
-
     // MARK: - Helpers
 
     private func replaceKeys(with newKeys: SessionKeys?) {
@@ -252,7 +246,7 @@ public actor VaultSession {
         keys = newKeys
     }
 
-    private func requireKeys() throws -> SessionKeys {
+    func requireKeys() throws -> SessionKeys {
         guard let keys else { throw VaultError.locked }
         return keys
     }
