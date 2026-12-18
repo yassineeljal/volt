@@ -16,15 +16,16 @@ let package = Package(
     targets: [
         .target(
             name: "VoltCrypto",
-            dependencies: [
-                .product(name: "Sodium", package: "swift-sodium"),
-                .product(name: "Clibsodium", package: "swift-sodium"),
-            ]
+            dependencies: [.product(name: "Clibsodium", package: "swift-sodium")]
         ),
         .target(name: "VoltVault", dependencies: ["VoltCrypto"]),
         .target(name: "VoltSync", dependencies: ["VoltVault"]),
         .target(name: "VoltTools"),
-        .testTarget(name: "VoltCryptoTests", dependencies: ["VoltCrypto"]),
+        .testTarget(
+            name: "VoltCryptoTests",
+            dependencies: ["VoltCrypto"],
+            resources: [.copy("Resources")]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

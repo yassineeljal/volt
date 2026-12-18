@@ -1,0 +1,29 @@
+import Foundation
+
+/// Binary AAD encodings: an ASCII label, then fixed-width big-endian fields.
+enum AdditionalData {
+    static func vaultKeyWrap(vaultID: UUID, formatVersion: UInt8, parameters: KDFParameters) -> Data
+    {
+        var data = header("volt/vk-wrap/v1", vaultID: vaultID, formatVersion: formatVersion)
+        data.append(parameters.algorithm.rawValue)
+        append(parameters.memoryKiB, to: &data)
+        append(parameters.iterations, to: &data)
+        data.append(parameters.parallelism)
+        return data
+    }
+
+    static func vaultKeyRecovery(vaultID: UUID, formatVersion: UInt8) -> Data {
+        header("volt/vk-recovery/v1", vaultID: vaultID, formatVersion: formatVersion)
+    }
+
+    private static func header(_ label: String, vaultID: UUID, formatVersion: UInt8) -> Data {
+        var data = Data(label.utf8)
+        withUnsafeBytes(of: vaultID.uuid) { data.append(contentsOf: $0) }
+        data.append(formatVersion)
+        return data
+    }
+
+    private static func append(_ value: UInt32, to data: inout Data) {
+        withUnsafeBytes(of: value.bigEndian) { data.append(contentsOf: $0) }
+    }
+}

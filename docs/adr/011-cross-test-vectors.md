@@ -8,7 +8,7 @@ We need to prove that the primitives are used correctly.
 
 ## Decision
 
-`tools/vectors` generates `docs/test-vectors.json`, verified by the Swift tests.
+`tools/vectors` generates `apple/VoltKit/Tests/VoltCryptoTests/Resources/test-vectors.json` (inside the test target, as SwiftPM requires), verified by the Swift tests. A Go test fails if the file is stale.
 
 ## Rejected alternatives
 

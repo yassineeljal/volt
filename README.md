@@ -5,7 +5,7 @@ a self-hostable Go server.
 
 > **Learning project, never audited.** Do not put real secrets in it.
 
-**Status: Sprint 0 (foundations).** No vault feature is implemented yet.
+**Status: Sprint 1 (cryptography).** The primitives and key hierarchy exist; there is no vault yet.
 
 ## Development
 
@@ -13,6 +13,7 @@ Requirements: Xcode, Go 1.27.5+, `xcodegen`, `swiftlint`, `golangci-lint`.
 
 ```sh
 make test      # Go and Swift tests
+make vectors   # regenerate the cross-implementation test vectors
 make app       # generate the Xcode project and build the app
 make lint
 make run       # server on :8080

@@ -1,12 +1,230 @@
-// Command vectors will generate docs/test-vectors.json (story C-6, sprint 1).
+// Command vectors generates the test vectors that the Swift tests verify (story C-6).
+//
+// It is an independent implementation of docs/FORMAT.md: it must not share code with VoltCrypto.
+// All inputs are fixed, so the output is deterministic.
 package main
 
 import (
+	"bytes"
+	"crypto/hkdf"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
+
+	"golang.org/x/crypto/argon2"
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
+const outputPath = "../../apple/VoltKit/Tests/VoltCryptoTests/Resources/test-vectors.json"
+
+type argonVector struct {
+	Password   string `json:"password"`
+	Salt       string `json:"salt"`
+	MemoryKiB  uint32 `json:"memoryKiB"`
+	Iterations uint32 `json:"iterations"`
+	Output     string `json:"output"`
+}
+
+type hkdfVector struct {
+	Input  string `json:"input"`
+	Info   string `json:"info"`
+	Output string `json:"output"`
+}
+
+type aeadVector struct {
+	Key            string `json:"key"`
+	Nonce          string `json:"nonce"`
+	AdditionalData string `json:"additionalData"`
+	Plaintext      string `json:"plaintext"`
+	Sealed         string `json:"sealed"`
+}
+
+type hierarchyVector struct {
+	Password          string `json:"password"`
+	Salt              string `json:"salt"`
+	MemoryKiB         uint32 `json:"memoryKiB"`
+	Iterations        uint32 `json:"iterations"`
+	VaultID           string `json:"vaultID"`
+	FormatVersion     uint8  `json:"formatVersion"`
+	VaultKey          string `json:"vaultKey"`
+	AuthenticationKey string `json:"authenticationKey"`
+	Wrapped           string `json:"wrappedVaultKey"`
+}
+
+type recoveryVector struct {
+	Formatted     string `json:"formatted"`
+	VaultID       string `json:"vaultID"`
+	FormatVersion uint8  `json:"formatVersion"`
+	VaultKey      string `json:"vaultKey"`
+	Wrapped       string `json:"wrappedVaultKey"`
+}
+
+type vectors struct {
+	Argon2id  []argonVector   `json:"argon2id"`
+	HKDF      []hkdfVector    `json:"hkdf"`
+	AEAD      []aeadVector    `json:"aead"`
+	Hierarchy hierarchyVector `json:"hierarchy"`
+	Recovery  recoveryVector  `json:"recovery"`
+}
+
+// sequence returns n predictable bytes. Test data only, never a real secret.
+func sequence(start byte, n int) []byte {
+	out := make([]byte, n)
+	for i := range out {
+		out[i] = start + byte(i%251)
+	}
+	return out
+}
+
+func subkey(input []byte, info string) ([]byte, error) {
+	return hkdf.Key(sha256.New, input, nil, info, 32)
+}
+
+func seal(key, nonce, plaintext, additionalData []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, err
+	}
+	return aead.Seal(bytes.Clone(nonce), nonce, plaintext, additionalData), nil
+}
+
+func header(label string, vaultID []byte, version uint8) []byte {
+	out := append([]byte(label), vaultID...)
+	return append(out, version)
+}
+
+func recoveryText(key []byte) string {
+	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	digest := sha256.Sum256(key)
+	var bits strings.Builder
+	for _, b := range key {
+		fmt.Fprintf(&bits, "%08b", b)
+	}
+	fmt.Fprintf(&bits, "%012b", binary.BigEndian.Uint16(digest[:2])>>4)
+
+	var out strings.Builder
+	all := bits.String()
+	for i := 0; i < len(all); i += 5 {
+		if i > 0 && i%20 == 0 {
+			out.WriteByte('-')
+		}
+		index := 0
+		for _, bit := range all[i : i+5] {
+			index = index*2 + int(bit-'0')
+		}
+		out.WriteByte(alphabet[index])
+	}
+	return out.String()
+}
+
+func generate() ([]byte, error) {
+	var v vectors
+	h := hex.EncodeToString
+
+	for _, c := range []struct {
+		password   string
+		memory     uint32
+		iterations uint32
+	}{
+		{"password", 64, 2},
+		{"correct horse battery staple", 1024, 3},
+		{"mot de passe accentué", 19 * 1024, 2},
+	} {
+		salt := sequence(1, 16)
+		out := argon2.IDKey([]byte(c.password), salt, c.iterations, c.memory, 1, 32)
+		v.Argon2id = append(v.Argon2id, argonVector{
+			h([]byte(c.password)), h(salt), c.memory, c.iterations, h(out),
+		})
+	}
+
+	input := sequence(7, 32)
+	for _, info := range []string{"vk-wrap/v1", "auth/v1", "item-enc/v1", "recovery/v1"} {
+		out, err := subkey(input, info)
+		if err != nil {
+			return nil, err
+		}
+		v.HKDF = append(v.HKDF, hkdfVector{h(input), info, h(out)})
+	}
+
+	for _, c := range []struct{ plaintext, additionalData []byte }{
+		{[]byte{}, []byte{}},
+		{[]byte("hello"), []byte{}},
+		{sequence(0, 200), []byte("context")},
+	} {
+		key, nonce := sequence(3, 32), sequence(9, 24)
+		sealed, err := seal(key, nonce, c.plaintext, c.additionalData)
+		if err != nil {
+			return nil, err
+		}
+		v.AEAD = append(v.AEAD, aeadVector{
+			h(key), h(nonce), h(c.additionalData), h(c.plaintext), h(sealed),
+		})
+	}
+
+	const version = 1
+	vaultID, vaultKey := sequence(0xa0, 16), sequence(0x40, 32)
+
+	password, salt := []byte("a master password"), sequence(0x10, 16)
+	const memory, iterations = 19 * 1024, 2
+	kek := argon2.IDKey(password, salt, iterations, memory, 1, 32)
+	wrapKey, err := subkey(kek, "vk-wrap/v1")
+	if err != nil {
+		return nil, err
+	}
+	authKey, err := subkey(kek, "auth/v1")
+	if err != nil {
+		return nil, err
+	}
+	aad := header("volt/vk-wrap/v1", vaultID, version)
+	aad = append(aad, 1) // Argon2id v1.3
+	aad = binary.BigEndian.AppendUint32(aad, memory)
+	aad = binary.BigEndian.AppendUint32(aad, iterations)
+	aad = append(aad, 1) // parallelism
+	wrapped, err := seal(wrapKey, sequence(0x70, 24), vaultKey, aad)
+	if err != nil {
+		return nil, err
+	}
+	v.Hierarchy = hierarchyVector{
+		h(password), h(salt), memory, iterations, h(vaultID), version,
+		h(vaultKey), h(authKey), h(wrapped),
+	}
+
+	recovery := sequence(0xc3, 16)
+	recoveryWrapKey, err := subkey(recovery, "recovery/v1")
+	if err != nil {
+		return nil, err
+	}
+	recoveryWrapped, err := seal(recoveryWrapKey, sequence(0x20, 24), vaultKey,
+		header("volt/vk-recovery/v1", vaultID, version))
+	if err != nil {
+		return nil, err
+	}
+	v.Recovery = recoveryVector{
+		recoveryText(recovery), h(vaultID), version, h(vaultKey), h(recoveryWrapped),
+	}
+
+	out, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
+
+func run() error {
+	out, err := generate()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(outputPath, out, 0o600)
+}
+
 func main() {
-	fmt.Fprintln(os.Stderr, "vectors: not implemented yet (C-6, sprint 1)")
-	os.Exit(1)
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "vectors:", err)
+		os.Exit(1)
+	}
 }
