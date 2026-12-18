@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "CFBundleName" : {
+      "shouldTranslate" : false
+    },
     "NSFaceIDUsageDescription" : {
       "localizations" : {
         "en" : {

@@ -36,6 +36,7 @@ private final class Harness {
     let suite = "volt-tests-\(UUID().uuidString)"
     var date = Date()
     var instant = ContinuousClock().now
+    let staging = URL.temporaryDirectory.appending(path: "volt-staging-\(UUID().uuidString)")
 
     init() throws {
         store = try SwiftDataStore.inMemory()
@@ -56,7 +57,8 @@ private final class Harness {
                 KDFParameters(
                     memoryKiB: KDFParameters.minimumMemoryKiB,
                     iterations: KDFParameters.minimumIterations)
-            })
+            },
+            stagingDirectory: staging)
         let session = VaultSession(store: store, biometrics: biometrics)
         let model = AppModel(session: session, environment: environment)
         await model.start()
@@ -291,4 +293,23 @@ private func draft(_ name: String) -> ItemDraft {
     imported.name = "Steam account"
     #expect(imported.isValid)
     #expect(imported.item().totp == "steam://GEZDGNBV")
+}
+
+@MainActor @Test func aStagedExportDoesNotOutliveItsUse() async throws {
+    let harness = try Harness()
+    let model = try await harness.unlockedModel()
+
+    let url = try #require(model.stageExport(Data("secret".utf8)))
+    #expect(try Data(contentsOf: url) == Data("secret".utf8))
+    model.discardStagedExport()
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+
+    #expect(model.stageExport(Data("secret".utf8)) == url)
+    await model.lock()
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+
+    // As after being killed with the panel open.
+    #expect(model.stageExport(Data("secret".utf8)) == url)
+    _ = try await harness.launch()
+    #expect(!FileManager.default.fileExists(atPath: url.path))
 }

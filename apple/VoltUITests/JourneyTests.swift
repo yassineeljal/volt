@@ -129,6 +129,13 @@ final class JourneyTests: XCTestCase {
         let save = app.buttons.matching(NSPredicate(format: "label IN %@", ["Save", "Move"]))
         XCTAssertTrue(save.firstMatch.waitForExistence(timeout: 30))
         attach(app, "12-save-panel")
+        save.firstMatch.tap()
+        // A file of the same name is left by an earlier run.
+        let replace = app.buttons["Replace"]
+        if replace.waitForExistence(timeout: 3) {
+            replace.tap()
+        }
+        XCTAssertTrue(app.staticTexts["Items exported: 1"].waitForExistence(timeout: 20))
     }
 
     @MainActor

@@ -83,4 +83,26 @@ extension AppModel {
         }
         return result
     }
+
+    /// Writes the export where the system can copy it from. It is ours to delete: SwiftUI's
+    /// `fileExporter` leaves its own copy behind, so it is not used.
+    public func stageExport(_ file: Data) -> URL? {
+        discardStagedExport()
+        let directory = environment.stagingDirectory
+        let url = directory.appending(path: "volt-export.json")
+        do {
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            try file.write(to: url, options: [.atomic, .completeFileProtection])
+        } catch {
+            discardStagedExport()
+            failure = .storage
+            return nil
+        }
+        return url
+    }
+
+    public func discardStagedExport() {
+        try? FileManager.default.removeItem(at: environment.stagingDirectory)
+    }
 }

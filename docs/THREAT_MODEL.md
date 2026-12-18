@@ -4,7 +4,8 @@ Learning project, never audited. This document describes the **planned** protect
 As of Sprint 4, the on-device ones exist: encryption with AAD, KDF floor and ceiling, file
 protection, auto-lock, password after a reboot or 14 days, `biometryCurrentSet`, masked fields,
 expiring local clipboard, a cover in the app switcher, and the master password asked again before
-an export. Sync and AutoFill do not exist yet.
+an export. An export is written to a protected temporary file while the user chooses where to save
+it, then deleted; also on lock and at launch. Sync and AutoFill do not exist yet.
 
 ## Assets
 

@@ -20,7 +20,10 @@ private let bitwarden = """
             {"name": "PIN", "value": "0000", "type": 1},
             {"name": "Linked", "value": null, "type": 3}
           ],
-          "passwordHistory": [{"password": "older", "lastUsedDate": "2026-01-01T00:00:00Z"}]
+          "passwordHistory": [
+            {"password": "oldest", "lastUsedDate": "2025-01-01T00:00:00Z"},
+            {"password": "older", "lastUsedDate": "2026-01-01T00:00:00Z"}
+          ]
         },
         {"type": 2, "name": "Note", "notes": "remember", "secureNote": {"type": 0}},
         {"type": 3, "name": "Card", "card": {}},
@@ -40,7 +43,12 @@ private let bitwarden = """
     #expect(login.urls == ["https://github.com"])
     #expect(login.tags == ["Work"])
     #expect(login.custom == [CustomField(key: "PIN", value: "0000", isHidden: true)])
-    #expect(login.passwordHistory == [PreviousPassword(value: "older", changedAt: 1_767_225_600)])
+    // Newest first, whatever the order in the file.
+    #expect(
+        login.passwordHistory == [
+            PreviousPassword(value: "older", changedAt: 1_767_225_600),
+            PreviousPassword(value: "oldest", changedAt: 1_735_689_600),
+        ])
     #expect(login.createdAt == 1_767_225_600)
     #expect(login.notes == nil)
     let note = result.items[1]

@@ -89,7 +89,8 @@ enum Bitwarden {
             totp: login?.totp?.nonEmpty,
             tags: entry.folderId.flatMap { folders[$0]?.nonEmpty }.map { [$0] } ?? [],
             custom: fields,
-            passwordHistory: Array(history.prefix(Item.passwordHistoryLimit)),
+            passwordHistory: Array(
+                history.sorted { $0.changedAt > $1.changedAt }.prefix(Item.passwordHistoryLimit)),
             createdAt: seconds(entry.creationDate) ?? Int64(Date().timeIntervalSince1970))
     }
 

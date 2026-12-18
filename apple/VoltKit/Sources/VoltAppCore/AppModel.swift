@@ -51,31 +51,6 @@ public final class AppModel {
         didSet { environment.defaults.set(clipboardSeconds, forKey: Key.clipboardSeconds) }
     }
 
-    /// What the model needs from the outside, replaceable in tests.
-    public struct Environment {
-        public var defaults: UserDefaults
-        public var bootID: String
-        public var now: () -> Date
-        public var instant: () -> ContinuousClock.Instant
-        public var newParameters: @Sendable () throws -> KDFParameters
-
-        public init(
-            defaults: UserDefaults = .standard,
-            bootID: String = LockPolicy.currentBootID(),
-            now: @escaping () -> Date = { Date() },
-            instant: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now },
-            newParameters: @escaping @Sendable () throws -> KDFParameters = {
-                try KDFParameters.calibrated()
-            }
-        ) {
-            self.defaults = defaults
-            self.bootID = bootID
-            self.now = now
-            self.instant = instant
-            self.newParameters = newParameters
-        }
-    }
-
     private enum Key {
         static let autoLockSeconds = "autoLockSeconds"
         static let clipboardSeconds = "clipboardSeconds"
@@ -107,6 +82,8 @@ public final class AppModel {
     // MARK: - Creation and unlock
 
     public func start() async {
+        // Left behind if the app was killed during an export.
+        discardStagedExport()
         do {
             if try await session.hasVault() {
                 await refreshLockOptions()
@@ -196,6 +173,7 @@ public final class AppModel {
         selectedTag = nil
         backgroundedAt = nil
         canUseBiometrics = false
+        discardStagedExport()
         // Nothing below may change the screen: the user can already be unlocking again.
         screen = .locked
         await session.lock()

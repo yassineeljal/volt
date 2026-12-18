@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import VoltAppCore
 import VoltVault
 
@@ -9,9 +8,7 @@ struct ExportView: View {
     @State private var exportPassword = ""
     @State private var confirmation = ""
     @State private var isWarning = false
-    @State private var isSaving = false
-    /// Held only until the system has saved it.
-    @State private var export: ExportResult?
+    @State private var staged: StagedExport?
     @State private var saved: ExportResult?
     @Environment(AppModel.self) private var model
 
@@ -58,14 +55,14 @@ struct ExportView: View {
         } message: {
             Text("Every password will be readable in the file. Delete it as soon as you are done.")
         }
-        .fileExporter(
-            isPresented: $isSaving, document: export.map { ExportDocument(data: $0.file) },
-            contentType: .json, defaultFilename: "volt-export"
-        ) { result in
-            if case .success = result {
-                saved = export
+        .sheet(item: $staged, onDismiss: model.discardStagedExport) { staged in
+            DestinationPicker(file: staged.url) { isSaved in
+                if isSaved {
+                    saved = staged.result
+                }
+                self.staged = nil
             }
-            export = nil
+            .ignoresSafeArea()
         }
     }
 
@@ -87,33 +84,59 @@ struct ExportView: View {
     private func start() {
         saved = nil
         Task {
-            export = await model.export(
-                masterPassword: masterPassword,
-                exportPassword: isEncrypted ? exportPassword : nil, confirmation: confirmation)
-            if export != nil {
-                masterPassword = ""
-                exportPassword = ""
-                confirmation = ""
-                isSaving = true
-            }
+            guard
+                let result = await model.export(
+                    masterPassword: masterPassword,
+                    exportPassword: isEncrypted ? exportPassword : nil,
+                    confirmation: confirmation),
+                let url = model.stageExport(result.file)
+            else { return }
+            masterPassword = ""
+            exportPassword = ""
+            confirmation = ""
+            staged = StagedExport(result: result, url: url)
         }
     }
 }
 
-/// Lets the system write the file where the user chooses, with no temporary copy of ours.
-private struct ExportDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.json]
-    let data: Data
+private struct StagedExport: Identifiable {
+    let id = UUID()
+    let result: ExportResult
+    let url: URL
+}
 
-    init(data: Data) {
-        self.data = data
+/// The system panel that copies the file where the user chooses.
+private struct DestinationPicker: UIViewControllerRepresentable {
+    let file: URL
+    let done: (_ isSaved: Bool) -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
     }
 
-    init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(done: done)
     }
 
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        private let done: (Bool) -> Void
+
+        init(done: @escaping (Bool) -> Void) {
+            self.done = done
+        }
+
+        func documentPicker(
+            _ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]
+        ) {
+            done(true)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            done(false)
+        }
     }
 }
