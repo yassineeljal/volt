@@ -1,15 +1,18 @@
 import Foundation
 
-/// What an item blob is bound to: it only opens with the same three values.
+/// What an item blob is bound to: it only opens with the same four values.
 public struct ItemContext: Equatable, Sendable {
     public let vaultID: UUID
     public let itemID: UUID
     public let revision: UInt64
+    /// A tombstone. Authenticated, so that a server cannot forge a deletion.
+    public let isDeleted: Bool
 
-    public init(vaultID: UUID, itemID: UUID, revision: UInt64) {
+    public init(vaultID: UUID, itemID: UUID, revision: UInt64, isDeleted: Bool = false) {
         self.vaultID = vaultID
         self.itemID = itemID
         self.revision = revision
+        self.isDeleted = isDeleted
     }
 }
 
@@ -48,6 +51,6 @@ public enum ItemCipher {
     private static func additionalData(_ context: ItemContext, version: UInt8) -> Data {
         AdditionalData.item(
             vaultID: context.vaultID, formatVersion: version, itemID: context.itemID,
-            revision: context.revision)
+            revision: context.revision, isDeleted: context.isDeleted)
     }
 }

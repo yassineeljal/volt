@@ -18,20 +18,31 @@ struct SessionKeys {
         itemKey.wipe()
     }
 
-    func seal(_ item: Item, id: UUID, revision: UInt64) throws -> Data {
+    func seal(_ item: Item, id: UUID, revision: UInt64, isDeleted: Bool = false) throws -> Data {
         let content = try ItemCoding.encode(item)
         defer { content.wipe() }
-        return try ItemCipher.seal(
+        return try seal(content, id: id, revision: revision, isDeleted: isDeleted)
+    }
+
+    func seal(_ content: SecretBytes, id: UUID, revision: UInt64, isDeleted: Bool) throws -> Data {
+        try ItemCipher.seal(
             content, itemKey: itemKey,
-            context: ItemContext(vaultID: vaultID, itemID: id, revision: revision))
+            context: ItemContext(
+                vaultID: vaultID, itemID: id, revision: revision, isDeleted: isDeleted))
+    }
+
+    /// The content as stored, after checking the revision and the deleted flag.
+    func content(of stored: StoredItem) throws -> SecretBytes {
+        try ItemCipher.open(
+            stored.blob, itemKey: itemKey,
+            context: ItemContext(
+                vaultID: vaultID, itemID: stored.id, revision: stored.revision,
+                isDeleted: stored.isDeleted))
     }
 
     func open(_ stored: StoredItem) throws -> Item {
         do {
-            let context = ItemContext(
-                vaultID: vaultID, itemID: stored.id, revision: stored.revision)
-            let content = try ItemCipher.open(
-                stored.blob, itemKey: itemKey, context: context)
+            let content = try content(of: stored)
             defer { content.wipe() }
             return try ItemCoding.decode(content)
         } catch {

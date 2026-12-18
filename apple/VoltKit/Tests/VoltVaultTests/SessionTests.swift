@@ -189,6 +189,33 @@ import Testing
     #expect(try await session.item(id: id) == sample)
 }
 
+@Test func deletionIsAuthenticated() async throws {
+    let store = MemoryStore()
+    let (session, _) = try await newVault(store)
+    let id = try await session.add(sample)
+
+    // A flag flipped without the key leaves a tombstone that rekey does not vouch for.
+    var forged = try #require(store.item(id: id))
+    forged.isDeleted = true
+    try store.write(meta: nil, items: [forged])
+    _ = try await session.rekey(password: password(master), parameters: fastParameters)
+    #expect(store.item(id: id) == forged)
+}
+
+@Test func aDamagedItemCanBeDeletedWithAnAuthenticTombstone() async throws {
+    let store = MemoryStore()
+    let (session, _) = try await newVault(store)
+    let id = try await session.add(sample)
+    var damaged = try #require(store.item(id: id))
+    damaged.blob[5] ^= 0x01
+    try store.write(meta: nil, items: [damaged])
+
+    try await session.delete(id: id)
+    _ = try await session.rekey(password: password(master), parameters: fastParameters)
+    // Rekey keeps only the tombstones that authenticate.
+    #expect(store.item(id: id)?.revision == 3)
+}
+
 @Test func rekeyStopsOnADamagedItem() async throws {
     let store = MemoryStore()
     let (session, _) = try await newVault(store)

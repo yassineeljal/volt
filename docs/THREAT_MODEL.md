@@ -17,7 +17,7 @@ Item contents, master password, vault key (VK), recovery key, metadata (number o
 |---|---|---|
 | Thief of the app data | Device backup, storage extraction | Argon2id and AEAD, everything encrypted, titles included |
 | Compromised or curious server | Reads the database | Only encrypted blobs and a hashed authentication key |
-| Malicious server | Modifies or deletes blobs | AEAD detects modification, AAD binds a blob to its item |
+| Malicious server | Modifies or deletes blobs | AEAD detects modification, AAD binds a blob to its item and authenticates a deletion |
 | Network attacker | Interception | Mandatory HTTPS (ATS), device tokens |
 | Online brute force | Guesses the password through the server | Rate limiting, progressive lockout, server-side Argon2id |
 | KDF downgrade | Modified parameters | Parameters in the AAD and a floor enforced on open |

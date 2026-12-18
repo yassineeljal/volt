@@ -25,6 +25,10 @@ private struct Vectors: Decodable {
         let formatVersion: UInt8
     }
 
+    struct RecoveryAuth: Decodable {
+        let formatted, key: String
+    }
+
     struct Export: Decodable {
         let password, salt, plaintext, nonce, sealed: String
         let memoryKiB, iterations: UInt32
@@ -32,7 +36,7 @@ private struct Vectors: Decodable {
     }
 
     struct Item: Decodable {
-        let vaultKey, vaultID, itemID, plaintext, nonce, blob: String
+        let vaultKey, vaultID, itemID, plaintext, nonce, blob, tombstone: String
         let revision: UInt64
     }
 
@@ -43,6 +47,7 @@ private struct Vectors: Decodable {
     let aead: [Box]
     let hierarchy: Hierarchy
     let recovery: Recovery
+    let recoveryAuth: RecoveryAuth
 
     static func load() throws -> Vectors {
         let url = try #require(
@@ -137,6 +142,35 @@ private func uuid(hex: String) -> UUID {
 
     let opened = try ItemCipher.open(Data(hex: vector.blob), itemKey: key, context: context)
     #expect(try opened.data == Data(hex: vector.plaintext))
+}
+
+@Test func tombstoneMatchesGoAndIsNotALiveBlob() throws {
+    let vector = try Vectors.load().item
+    let key = try Subkey.itemEncryption.derive(from: secret(hex: vector.vaultKey))
+    func context(isDeleted: Bool) -> ItemContext {
+        ItemContext(
+            vaultID: uuid(hex: vector.vaultID), itemID: uuid(hex: vector.itemID),
+            revision: vector.revision, isDeleted: isDeleted)
+    }
+
+    let tombstone = try ItemCipher.seal(
+        secret(hex: vector.plaintext), itemKey: key, nonce: Data(hex: vector.nonce),
+        context: context(isDeleted: true))
+    #expect(tombstone == Data(hex: vector.tombstone))
+
+    #expect(throws: CryptoError.openFailed) {
+        try ItemCipher.open(Data(hex: vector.blob), itemKey: key, context: context(isDeleted: true))
+    }
+    #expect(throws: CryptoError.openFailed) {
+        try ItemCipher.open(tombstone, itemKey: key, context: context(isDeleted: false))
+    }
+}
+
+@Test func recoveryAuthenticationKeyMatchesGo() throws {
+    let vector = try Vectors.load().recoveryAuth
+    let key = try KeyHierarchy.recoveryAuthenticationKey(
+        for: RecoveryKey(parsing: vector.formatted))
+    #expect(try key.data == Data(hex: vector.key))
 }
 
 @Test func encryptedExportMatchesGo() throws {

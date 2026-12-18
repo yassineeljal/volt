@@ -7,6 +7,7 @@ public enum Subkey: String, CaseIterable, Sendable {
     case authentication = "auth/v1"
     case itemEncryption = "item-enc/v1"
     case recoveryWrap = "recovery/v1"
+    case recoveryAuthentication = "recovery-auth/v1"
     case export = "export/v1"
 
     public func derive(from inputKey: SecretBytes) throws -> SecretBytes {

@@ -153,15 +153,18 @@ public actor VaultSession {
             vaultKey: vaultKey, with: recoveryKey, vaultID: meta.vaultID)
 
         let items = try store.items().compactMap { stored -> StoredItem? in
-            let item: Item
-            do {
-                item = try oldKeys.open(stored)
-            } catch  where stored.isDeleted {
-                return nil
-            }
             var next = stored
             next.revision += 1
-            next.blob = try newKeys.seal(item, id: next.id, revision: next.revision)
+            if stored.isDeleted {
+                // A tombstone that does not authenticate is dropped, not vouched for.
+                guard let content = try? oldKeys.content(of: stored) else { return nil }
+                defer { content.wipe() }
+                next.blob = try newKeys.seal(
+                    content, id: next.id, revision: next.revision, isDeleted: true)
+            } else {
+                next.blob = try newKeys.seal(
+                    oldKeys.open(stored), id: next.id, revision: next.revision)
+            }
             next.isDirty = true
             return next
         }
@@ -227,12 +230,11 @@ public actor VaultSession {
     public func delete(id: UUID) throws {
         let keys = try requireKeys()
         var stored = try requireLiveItem(id)
-        // A damaged item can still be deleted; its blob is left as it is.
-        let item = try? keys.open(stored)
+        // A damaged item can still be deleted: its tombstone is then sealed with no content.
+        let content = (try? keys.content(of: stored)) ?? SecretBytes(count: 0) { _ in }
+        defer { content.wipe() }
         stored.revision += 1
-        if let item {
-            stored.blob = try keys.seal(item, id: id, revision: stored.revision)
-        }
+        stored.blob = try keys.seal(content, id: id, revision: stored.revision, isDeleted: true)
         stored.updatedAt = Date()
         stored.isDeleted = true
         stored.isDirty = true

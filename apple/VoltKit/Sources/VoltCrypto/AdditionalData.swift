@@ -26,10 +26,16 @@ enum AdditionalData {
         return data
     }
 
-    static func item(vaultID: UUID, formatVersion: UInt8, itemID: UUID, revision: UInt64) -> Data {
+    /// Tombstones carry one more byte, so a live blob never opens as deleted, nor the reverse.
+    static func item(
+        vaultID: UUID, formatVersion: UInt8, itemID: UUID, revision: UInt64, isDeleted: Bool
+    ) -> Data {
         var data = header("volt/item/v1", vaultID: vaultID, formatVersion: formatVersion)
         withUnsafeBytes(of: itemID.uuid) { data.append(contentsOf: $0) }
         withUnsafeBytes(of: revision.bigEndian) { data.append(contentsOf: $0) }
+        if isDeleted {
+            data.append(1)
+        }
         return data
     }
 
