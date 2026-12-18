@@ -27,6 +27,8 @@ targets:
         product: VoltSync
       - package: VoltKit
         product: VoltTools
+      - package: VoltKit
+        product: VoltAppCore
       - target: VoltAutoFill
     settings:
       base:
@@ -44,6 +46,16 @@ targets:
         com.apple.security.application-groups: [group.com.yassineeljal.volt]
         keychain-access-groups: [$(AppIdentifierPrefix)com.yassineeljal.volt.shared]
         com.apple.developer.authentication-services.autofill-credential-provider: true
+  VoltUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [VoltUITests]
+    dependencies:
+      - target: Volt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yassineeljal.volt.uitests
+        GENERATE_INFOPLIST_FILE: true
   VoltAutoFill:
     type: app-extension
     platform: iOS
@@ -71,3 +83,5 @@ schemes:
     build:
       targets:
         Volt: all
+    test:
+      targets: [VoltUITests]

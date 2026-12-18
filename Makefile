@@ -1,4 +1,4 @@
-.PHONY: test test-go test-swift vectors project app lint run
+.PHONY: test test-go test-swift test-ui vectors project app lint run
 
 test: test-go test-swift
 
@@ -8,6 +8,12 @@ test-go:
 
 test-swift:
 	cd apple/VoltKit && swift test
+
+SIMULATOR ?= iPhone 17
+
+test-ui: project
+	cd apple && xcodebuild -project Volt.xcodeproj -scheme Volt \
+		-destination 'platform=iOS Simulator,name=$(SIMULATOR)' test
 
 vectors:
 	cd tools/vectors && go run .
@@ -23,7 +29,7 @@ lint:
 	cd server && golangci-lint run ./...
 	cd tools/vectors && golangci-lint run --config ../../server/.golangci.yml ./...
 	swiftlint --strict
-	swift format lint --strict --recursive apple/VoltKit/Sources apple/VoltKit/Tests apple/VoltKit/Package.swift apple/Volt apple/VoltAutoFill
+	swift format lint --strict --recursive apple/VoltKit/Sources apple/VoltKit/Tests apple/VoltKit/Package.swift apple/Volt apple/VoltAutoFill apple/VoltUITests
 
 run:
 	cd server && go run ./cmd/volt-server

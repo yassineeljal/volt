@@ -3,62 +3,15 @@ import VoltCrypto
 
 /// The only owner of the unlocked keys.
 public actor VaultSession {
-    public struct Entry: Equatable, Sendable {
-        public let id: UUID
-        public let item: Item
-    }
-
-    public struct Contents: Equatable, Sendable {
-        /// Sorted by name.
-        public let entries: [Entry]
-        /// Items that do not decrypt: tampered with or damaged.
-        public let corrupted: [UUID]
-    }
-
-    private struct Keys {
-        let vaultID: UUID
-        let vaultKey: SecretBytes
-        let itemKey: SecretBytes
-
-        init(vaultID: UUID, vaultKey: SecretBytes) throws {
-            self.vaultID = vaultID
-            self.vaultKey = vaultKey
-            itemKey = try Subkey.itemEncryption.derive(from: vaultKey)
-        }
-
-        func wipe() {
-            vaultKey.wipe()
-            itemKey.wipe()
-        }
-
-        func seal(_ item: Item, id: UUID, revision: UInt64) throws -> Data {
-            let content = try ItemCoding.encode(item)
-            defer { content.wipe() }
-            return try ItemCipher.seal(
-                content, itemKey: itemKey,
-                context: ItemContext(vaultID: vaultID, itemID: id, revision: revision))
-        }
-
-        func open(_ stored: StoredItem) throws -> Item {
-            do {
-                let context = ItemContext(
-                    vaultID: vaultID, itemID: stored.id, revision: stored.revision)
-                let content = try ItemCipher.open(
-                    stored.blob, itemKey: itemKey, context: context)
-                defer { content.wipe() }
-                return try ItemCoding.decode(content)
-            } catch {
-                // Decoding errors can quote the content, so none of them leaves this function.
-                throw VaultError.corruptedItem(stored.id)
-            }
-        }
-    }
-
     private let store: any Store
-    private var keys: Keys?
+    private let biometrics: (any BiometricKeyStore)?
+    private var keys: SessionKeys?
+    /// Changes on every lock, so that a biometric prompt answered afterwards does not unlock.
+    private var lockCount = 0
 
-    public init(store: any Store) {
+    public init(store: any Store, biometrics: (any BiometricKeyStore)? = nil) {
         self.store = store
+        self.biometrics = biometrics
     }
 
     public var isUnlocked: Bool { keys != nil }
@@ -84,7 +37,7 @@ public actor VaultSession {
             wrappedVaultKeyRecovery: try KeyHierarchy.wrap(
                 vaultKey: vaultKey, with: recoveryKey, vaultID: vaultID),
             deviceID: UUID())
-        let newKeys = try Keys(vaultID: vaultID, vaultKey: vaultKey)
+        let newKeys = try SessionKeys(vaultID: vaultID, vaultKey: vaultKey)
         try store.write(meta: meta, items: [])
         replaceKeys(with: newKeys)
         return recoveryKey
@@ -93,18 +46,63 @@ public actor VaultSession {
     public func unlock(password: SecretBytes) throws {
         let meta = try requireMeta()
         let vaultKey = try unwrap(meta, password: password)
-        replaceKeys(with: try Keys(vaultID: meta.vaultID, vaultKey: vaultKey))
+        replaceKeys(with: try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey))
     }
 
     public func unlock(recoveryKey: RecoveryKey) throws {
         let meta = try requireMeta()
         let vaultKey = try unwrap(meta, recoveryKey: recoveryKey)
-        replaceKeys(with: try Keys(vaultID: meta.vaultID, vaultKey: vaultKey))
+        replaceKeys(with: try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey))
     }
 
     /// Wipes the keys.
     public func lock() {
+        lockCount += 1
         replaceKeys(with: nil)
+    }
+
+    public func hasVault() throws -> Bool {
+        try store.meta() != nil
+    }
+
+    // MARK: - Biometrics
+
+    public func isBiometricUnlockEnabled() throws -> Bool {
+        guard let biometrics, let meta = try store.meta() else { return false }
+        return biometrics.hasKey(vaultID: meta.vaultID)
+    }
+
+    public func enableBiometricUnlock() throws {
+        let keys = try requireKeys()
+        guard let biometrics else { throw BiometricError.notAvailable }
+        try biometrics.save(keys.vaultKey, vaultID: keys.vaultID)
+    }
+
+    public func disableBiometricUnlock() throws {
+        try biometrics?.delete(vaultID: requireMeta().vaultID)
+    }
+
+    public func unlockWithBiometrics(reason: String) async throws {
+        let meta = try requireMeta()
+        guard let biometrics else { throw BiometricError.notAvailable }
+        let before = lockCount
+        let vaultKey = try await biometrics.load(vaultID: meta.vaultID, reason: reason)
+        guard lockCount == before else {
+            vaultKey.wipe()
+            throw BiometricError.cancelled
+        }
+        replaceKeys(with: try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey))
+    }
+
+    /// Replaces the recovery key, for one that was never written down. The old one stops working.
+    public func renewRecoveryKey() throws -> RecoveryKey {
+        let keys = try requireKeys()
+        var meta = try requireMeta()
+        let recoveryKey = RecoveryKey.generate()
+        meta.wrappedVaultKeyRecovery = try KeyHierarchy.wrap(
+            vaultKey: keys.vaultKey, with: recoveryKey, vaultID: meta.vaultID)
+        try store.write(meta: meta, items: [])
+        return recoveryKey
     }
 
     // MARK: - Password and keys
@@ -139,7 +137,7 @@ public actor VaultSession {
         try unwrap(meta, password: password).wipe()
 
         let vaultKey = KeyHierarchy.generateVaultKey()
-        let newKeys = try Keys(vaultID: meta.vaultID, vaultKey: vaultKey)
+        let newKeys = try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey)
         let recoveryKey = RecoveryKey.generate()
         let wrapped = try wrap(
             vaultKey, password: password, parameters: parameters, id: meta.vaultID)
@@ -162,8 +160,16 @@ public actor VaultSession {
             next.isDirty = true
             return next
         }
+        // The stored copy of the old key is removed first: an interruption then only costs
+        // biometric unlock, never leaves a stale key behind.
+        let usedBiometrics = biometrics?.hasKey(vaultID: meta.vaultID) ?? false
+        try biometrics?.delete(vaultID: meta.vaultID)
         try store.write(meta: meta, items: items)
         replaceKeys(with: newKeys)
+        if usedBiometrics {
+            // Failing here must not hide the new recovery key: the user can enable it again.
+            try? biometrics?.save(vaultKey, vaultID: meta.vaultID)
+        }
         return recoveryKey
     }
 
@@ -230,17 +236,7 @@ public actor VaultSession {
     /// Entries whose name, username, URL or tag contains `query`, ignoring case and accents.
     /// With `tag`, only entries carrying it. Runs in memory: no index is stored.
     public func search(_ query: String, tag: String? = nil) throws -> [Entry] {
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        return try contents().entries.filter { entry in
-            let item = entry.item
-            if let tag,
-                !item.tags.contains(where: { $0.compare(tag, options: options) == .orderedSame })
-            {
-                return false
-            }
-            let fields = [item.name, item.username ?? ""] + item.urls + item.tags
-            return query.isEmpty || fields.contains { $0.range(of: query, options: options) != nil }
-        }
+        try contents().entries.filter { $0.matches(query, tag: tag) }
     }
 
     /// Tags in use, sorted.
@@ -251,12 +247,12 @@ public actor VaultSession {
 
     // MARK: - Helpers
 
-    private func replaceKeys(with newKeys: Keys?) {
+    private func replaceKeys(with newKeys: SessionKeys?) {
         keys?.wipe()
         keys = newKeys
     }
 
-    private func requireKeys() throws -> Keys {
+    private func requireKeys() throws -> SessionKeys {
         guard let keys else { throw VaultError.locked }
         return keys
     }

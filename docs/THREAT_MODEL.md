@@ -1,9 +1,9 @@
 # Threat model (v0)
 
 Learning project, never audited. This document describes the **planned** protections.
-As of Sprint 2, the cryptographic ones exist (AEAD, AAD binding of the wrapped keys and items, KDF
-floor and ceiling) and `VoltVault` uses them, with file protection on iOS. No app screen or server
-uses the vault yet.
+As of Sprint 3, the on-device ones exist: encryption with AAD, KDF floor and ceiling, file
+protection, auto-lock, password after a reboot or 14 days, `biometryCurrentSet`, masked fields,
+expiring local clipboard and a cover in the app switcher. Sync and AutoFill do not exist yet.
 
 ## Assets
 

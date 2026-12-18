@@ -253,3 +253,47 @@ import Testing
     await session.lock()
     #expect(previous.map { $0.isZeroFilled } == [true, true])
 }
+
+@Test func rekeyReplacesTheBiometricKey() async throws {
+    let store = MemoryStore()
+    let biometrics = MemoryBiometrics()
+    let session = VaultSession(store: store, biometrics: biometrics)
+    _ = try await session.create(password: password(master), parameters: fastParameters)
+    let id = try await session.add(sample)
+    try await session.enableBiometricUnlock()
+    let old = biometrics.saved
+
+    _ = try await session.rekey(password: password(master), parameters: fastParameters)
+    #expect(biometrics.saved != old)
+    await session.lock()
+    try await session.unlockWithBiometrics(reason: "test")
+    #expect(try await session.item(id: id) == sample)
+}
+
+@Test func lockingDuringTheBiometricPromptWins() async throws {
+    let biometrics = MemoryBiometrics()
+    let session = VaultSession(store: MemoryStore(), biometrics: biometrics)
+    _ = try await session.create(password: password(master), parameters: fastParameters)
+    try await session.enableBiometricUnlock()
+    await session.lock()
+    biometrics.duringPrompt = { await session.lock() }
+
+    await #expect(throws: BiometricError.cancelled) {
+        try await session.unlockWithBiometrics(reason: "test")
+    }
+    #expect(await !session.isUnlocked)
+}
+
+@Test func lockPolicyAsksForThePasswordAgain() {
+    let now = Date()
+    let last = LockPolicy.PasswordUnlock(date: now, bootID: "a")
+    #expect(!LockPolicy.requiresPassword(last: last, bootID: "a", now: now + 60))
+    #expect(LockPolicy.requiresPassword(last: nil, bootID: "a", now: now))
+    #expect(LockPolicy.requiresPassword(last: last, bootID: "b", now: now))
+    #expect(LockPolicy.requiresPassword(last: last, bootID: "", now: now))
+    #expect(LockPolicy.requiresPassword(last: last, bootID: "a", now: now - 60))
+    #expect(
+        LockPolicy.requiresPassword(
+            last: last, bootID: "a", now: now + LockPolicy.maximumPasswordAge + 1))
+    #expect(!LockPolicy.currentBootID().isEmpty)
+}
