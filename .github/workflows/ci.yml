@@ -47,7 +47,7 @@ jobs:
       - name: Lint
         run: |
           swiftlint --strict
-          swift format lint --strict --recursive apple/VoltKit/Sources apple/VoltKit/Tests apple/VoltKit/Package.swift apple/Volt apple/VoltAutoFill
+          swift format lint --strict --recursive apple/VoltKit/Sources apple/VoltKit/Tests apple/VoltKit/Package.swift apple/Volt apple/VoltAutoFill apple/VoltUITests
       - name: VoltKit tests
         run: make test-swift
       - name: Build the app

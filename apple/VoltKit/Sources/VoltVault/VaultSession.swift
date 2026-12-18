@@ -3,73 +3,9 @@ import VoltCrypto
 
 /// The only owner of the unlocked keys.
 public actor VaultSession {
-    public struct Entry: Equatable, Sendable {
-        public let id: UUID
-        public let item: Item
-
-        /// True if the name, username, a URL or a tag contains `query`, ignoring case and accents,
-        /// and, with `tag`, the item carries it.
-        public func matches(_ query: String, tag: String? = nil) -> Bool {
-            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-            if let tag,
-                !item.tags.contains(where: { $0.compare(tag, options: options) == .orderedSame })
-            {
-                return false
-            }
-            let fields = [item.name, item.username ?? ""] + item.urls + item.tags
-            return query.isEmpty || fields.contains { $0.range(of: query, options: options) != nil }
-        }
-    }
-
-    public struct Contents: Equatable, Sendable {
-        /// Sorted by name.
-        public let entries: [Entry]
-        /// Items that do not decrypt: tampered with or damaged.
-        public let corrupted: [UUID]
-    }
-
-    private struct Keys {
-        let vaultID: UUID
-        let vaultKey: SecretBytes
-        let itemKey: SecretBytes
-
-        init(vaultID: UUID, vaultKey: SecretBytes) throws {
-            self.vaultID = vaultID
-            self.vaultKey = vaultKey
-            itemKey = try Subkey.itemEncryption.derive(from: vaultKey)
-        }
-
-        func wipe() {
-            vaultKey.wipe()
-            itemKey.wipe()
-        }
-
-        func seal(_ item: Item, id: UUID, revision: UInt64) throws -> Data {
-            let content = try ItemCoding.encode(item)
-            defer { content.wipe() }
-            return try ItemCipher.seal(
-                content, itemKey: itemKey,
-                context: ItemContext(vaultID: vaultID, itemID: id, revision: revision))
-        }
-
-        func open(_ stored: StoredItem) throws -> Item {
-            do {
-                let context = ItemContext(
-                    vaultID: vaultID, itemID: stored.id, revision: stored.revision)
-                let content = try ItemCipher.open(
-                    stored.blob, itemKey: itemKey, context: context)
-                defer { content.wipe() }
-                return try ItemCoding.decode(content)
-            } catch {
-                // Decoding errors can quote the content, so none of them leaves this function.
-                throw VaultError.corruptedItem(stored.id)
-            }
-        }
-    }
-
     private let store: any Store
     private let biometrics: (any BiometricKeyStore)?
-    private var keys: Keys?
+    private var keys: SessionKeys?
     /// Changes on every lock, so that a biometric prompt answered afterwards does not unlock.
     private var lockCount = 0
 
@@ -101,7 +37,7 @@ public actor VaultSession {
             wrappedVaultKeyRecovery: try KeyHierarchy.wrap(
                 vaultKey: vaultKey, with: recoveryKey, vaultID: vaultID),
             deviceID: UUID())
-        let newKeys = try Keys(vaultID: vaultID, vaultKey: vaultKey)
+        let newKeys = try SessionKeys(vaultID: vaultID, vaultKey: vaultKey)
         try store.write(meta: meta, items: [])
         replaceKeys(with: newKeys)
         return recoveryKey
@@ -110,13 +46,13 @@ public actor VaultSession {
     public func unlock(password: SecretBytes) throws {
         let meta = try requireMeta()
         let vaultKey = try unwrap(meta, password: password)
-        replaceKeys(with: try Keys(vaultID: meta.vaultID, vaultKey: vaultKey))
+        replaceKeys(with: try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey))
     }
 
     public func unlock(recoveryKey: RecoveryKey) throws {
         let meta = try requireMeta()
         let vaultKey = try unwrap(meta, recoveryKey: recoveryKey)
-        replaceKeys(with: try Keys(vaultID: meta.vaultID, vaultKey: vaultKey))
+        replaceKeys(with: try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey))
     }
 
     /// Wipes the keys.
@@ -155,7 +91,7 @@ public actor VaultSession {
             vaultKey.wipe()
             throw BiometricError.cancelled
         }
-        replaceKeys(with: try Keys(vaultID: meta.vaultID, vaultKey: vaultKey))
+        replaceKeys(with: try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey))
     }
 
     /// Replaces the recovery key, for one that was never written down. The old one stops working.
@@ -201,7 +137,7 @@ public actor VaultSession {
         try unwrap(meta, password: password).wipe()
 
         let vaultKey = KeyHierarchy.generateVaultKey()
-        let newKeys = try Keys(vaultID: meta.vaultID, vaultKey: vaultKey)
+        let newKeys = try SessionKeys(vaultID: meta.vaultID, vaultKey: vaultKey)
         let recoveryKey = RecoveryKey.generate()
         let wrapped = try wrap(
             vaultKey, password: password, parameters: parameters, id: meta.vaultID)
@@ -311,12 +247,12 @@ public actor VaultSession {
 
     // MARK: - Helpers
 
-    private func replaceKeys(with newKeys: Keys?) {
+    private func replaceKeys(with newKeys: SessionKeys?) {
         keys?.wipe()
         keys = newKeys
     }
 
-    private func requireKeys() throws -> Keys {
+    private func requireKeys() throws -> SessionKeys {
         guard let keys else { throw VaultError.locked }
         return keys
     }

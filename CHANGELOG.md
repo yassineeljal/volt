@@ -11,3 +11,6 @@
 - `VoltVault`: per-item encryption, `Store` protocol with a SwiftData implementation,
   `VaultSession` (create, unlock, lock, CRUD, soft delete), password change and recovery reset,
   rekey, search and tags.
+- iOS app v0.1: onboarding with recovery key, password and biometric unlock, list, search, detail,
+  editor, password and passphrase generator, expiring clipboard, privacy cover, auto-lock.
+- `make test-ui`: a UI test of the main journey.

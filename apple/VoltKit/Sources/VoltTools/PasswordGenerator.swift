@@ -64,8 +64,7 @@ public enum PasswordGenerator {
 
     static let words: [String] = {
         guard
-            let url = Bundle.module.url(
-                forResource: "eff-large-wordlist", withExtension: "txt", subdirectory: "Resources"),
+            let url = Bundle.module.url(forResource: "eff-large-wordlist", withExtension: "txt"),
             let text = try? String(contentsOf: url, encoding: .utf8)
         else { preconditionFailure("the bundled wordlist is missing") }
         return text.split(separator: "\n").map(String.init)

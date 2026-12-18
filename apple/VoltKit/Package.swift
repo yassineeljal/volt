@@ -21,7 +21,7 @@ let package = Package(
         ),
         .target(name: "VoltVault", dependencies: ["VoltCrypto"]),
         .target(name: "VoltSync", dependencies: ["VoltVault"]),
-        .target(name: "VoltTools", resources: [.copy("Resources")]),
+        .target(name: "VoltTools", resources: [.copy("Resources/eff-large-wordlist.txt")]),
         .target(name: "VoltAppCore", dependencies: ["VoltCrypto", "VoltVault", "VoltTools"]),
         .testTarget(
             name: "VoltCryptoTests",

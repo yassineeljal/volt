@@ -97,7 +97,8 @@ public final class AppModel {
     public func start() async {
         do {
             if try await session.hasVault() {
-                await showLockScreen()
+                await refreshLockOptions()
+                screen = .locked
             } else {
                 screen = .onboarding
             }
@@ -182,9 +183,11 @@ public final class AppModel {
         query = ""
         selectedTag = nil
         backgroundedAt = nil
-        screen = .loading
+        canUseBiometrics = false
+        // Nothing below may change the screen: the user can already be unlocking again.
+        screen = .locked
         await session.lock()
-        await showLockScreen()
+        await refreshLockOptions()
     }
 
     public func enteredBackground() async {
@@ -240,7 +243,7 @@ public final class AppModel {
         environment.defaults.set(try? JSONEncoder().encode(unlock), forKey: Key.passwordUnlock)
     }
 
-    private func showLockScreen() async {
+    private func refreshLockOptions() async {
         let last = environment.defaults.data(forKey: Key.passwordUnlock)
             .flatMap { try? JSONDecoder().decode(LockPolicy.PasswordUnlock.self, from: $0) }
         isBiometricUnlockEnabled = (try? await session.isBiometricUnlockEnabled()) ?? false
@@ -249,7 +252,6 @@ public final class AppModel {
             && !environment.defaults.bool(forKey: Key.recoveryPending)
             && !LockPolicy.requiresPassword(
                 last: last, bootID: environment.bootID, now: environment.now())
-        screen = .locked
     }
 
     private func showVault() async {
