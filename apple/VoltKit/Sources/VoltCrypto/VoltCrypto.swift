@@ -1,13 +1,18 @@
-import Sodium
-
-/// Cryptographic primitives of Volt (implemented in sprint 1).
+/// Cryptographic primitives of Volt. See `docs/FORMAT.md`.
 public enum VoltCrypto {
     /// Vault format version produced by this code.
     public static let formatVersion: UInt8 = 1
+}
 
-    /// True if libsodium initializes correctly.
-    public static var isAvailable: Bool {
-        let sodium = Sodium()
-        return sodium.randomBytes.buf(length: 1) != nil
-    }
+/// Errors carry no secret and no detail that would help an attacker.
+public enum CryptoError: Error, Equatable {
+    /// Wrong key, wrong password, wrong context or tampered data. Deliberately not told apart.
+    case openFailed
+    case sealFailed
+    case invalidParameters
+    case invalidPassword
+    case invalidRecoveryKey
+    case unsupportedVersion
+    case derivationFailed
+    case secretWiped
 }

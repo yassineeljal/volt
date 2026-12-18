@@ -2,4 +2,6 @@ excluded:
   - "**/.build"
   - apple/VoltKit/.build
 disabled_rules:
+  - opening_brace # handled by swift format
+  - inclusive_language # "master password" is the domain term
   - trailing_comma # handled by swift format

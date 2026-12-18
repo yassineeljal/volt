@@ -1,7 +1,8 @@
 # Threat model (v0)
 
-Learning project, never audited. This document describes the **planned** protections:
-as of Sprint 0, none of them is implemented.
+Learning project, never audited. This document describes the **planned** protections.
+As of Sprint 1, only the cryptographic ones in `VoltCrypto` exist: AEAD, AAD binding of the
+wrapped keys, KDF floor and ceiling. Nothing uses them yet.
 
 ## Assets
 

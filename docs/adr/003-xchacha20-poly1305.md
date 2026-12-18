@@ -16,4 +16,4 @@ CryptoKit's AES-GCM: 96-bit nonce, less comfortable with random generation.
 
 ## Consequences
 
-Checked on swift-sodium 0.12.0: the wrapper (`Sources/Sodium/Aead.swift`) exposes `additionalData` for both encryption and decryption. No direct Clibsodium call is needed for AAD.
+VoltCrypto calls the `Clibsodium` C API directly and only takes the library from swift-sodium. Its Swift layer supports AAD, but it copies passwords into arrays that are never wiped and does not let a nonce be injected for test vectors.

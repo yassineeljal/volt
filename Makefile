@@ -1,13 +1,16 @@
-.PHONY: test test-go test-swift project app lint run
+.PHONY: test test-go test-swift vectors project app lint run
 
 test: test-go test-swift
 
 test-go:
 	cd server && go vet ./... && go test -race ./...
-	cd tools/vectors && go vet ./...
+	cd tools/vectors && go vet ./... && go test ./...
 
 test-swift:
 	cd apple/VoltKit && swift test
+
+vectors:
+	cd tools/vectors && go run .
 
 project:
 	cd apple && xcodegen generate

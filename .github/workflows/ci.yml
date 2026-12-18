@@ -34,8 +34,9 @@ jobs:
           working-directory: tools/vectors
           args: --config ../../server/.golangci.yml
       - name: govulncheck
-        working-directory: server
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: |
+          (cd server && go run golang.org/x/vuln/cmd/govulncheck@latest ./...)
+          (cd tools/vectors && go run golang.org/x/vuln/cmd/govulncheck@latest ./...)
 
   apple:
     runs-on: macos-26
