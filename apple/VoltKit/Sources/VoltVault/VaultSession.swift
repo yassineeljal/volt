@@ -6,6 +6,19 @@ public actor VaultSession {
     public struct Entry: Equatable, Sendable {
         public let id: UUID
         public let item: Item
+
+        /// True if the name, username, a URL or a tag contains `query`, ignoring case and accents,
+        /// and, with `tag`, the item carries it.
+        public func matches(_ query: String, tag: String? = nil) -> Bool {
+            let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+            if let tag,
+                !item.tags.contains(where: { $0.compare(tag, options: options) == .orderedSame })
+            {
+                return false
+            }
+            let fields = [item.name, item.username ?? ""] + item.urls + item.tags
+            return query.isEmpty || fields.contains { $0.range(of: query, options: options) != nil }
+        }
     }
 
     public struct Contents: Equatable, Sendable {
@@ -55,10 +68,14 @@ public actor VaultSession {
     }
 
     private let store: any Store
+    private let biometrics: (any BiometricKeyStore)?
     private var keys: Keys?
+    /// Changes on every lock, so that a biometric prompt answered afterwards does not unlock.
+    private var lockCount = 0
 
-    public init(store: any Store) {
+    public init(store: any Store, biometrics: (any BiometricKeyStore)? = nil) {
         self.store = store
+        self.biometrics = biometrics
     }
 
     public var isUnlocked: Bool { keys != nil }
@@ -104,7 +121,52 @@ public actor VaultSession {
 
     /// Wipes the keys.
     public func lock() {
+        lockCount += 1
         replaceKeys(with: nil)
+    }
+
+    public func hasVault() throws -> Bool {
+        try store.meta() != nil
+    }
+
+    // MARK: - Biometrics
+
+    public func isBiometricUnlockEnabled() throws -> Bool {
+        guard let biometrics, let meta = try store.meta() else { return false }
+        return biometrics.hasKey(vaultID: meta.vaultID)
+    }
+
+    public func enableBiometricUnlock() throws {
+        let keys = try requireKeys()
+        guard let biometrics else { throw BiometricError.notAvailable }
+        try biometrics.save(keys.vaultKey, vaultID: keys.vaultID)
+    }
+
+    public func disableBiometricUnlock() throws {
+        try biometrics?.delete(vaultID: requireMeta().vaultID)
+    }
+
+    public func unlockWithBiometrics(reason: String) async throws {
+        let meta = try requireMeta()
+        guard let biometrics else { throw BiometricError.notAvailable }
+        let before = lockCount
+        let vaultKey = try await biometrics.load(vaultID: meta.vaultID, reason: reason)
+        guard lockCount == before else {
+            vaultKey.wipe()
+            throw BiometricError.cancelled
+        }
+        replaceKeys(with: try Keys(vaultID: meta.vaultID, vaultKey: vaultKey))
+    }
+
+    /// Replaces the recovery key, for one that was never written down. The old one stops working.
+    public func renewRecoveryKey() throws -> RecoveryKey {
+        let keys = try requireKeys()
+        var meta = try requireMeta()
+        let recoveryKey = RecoveryKey.generate()
+        meta.wrappedVaultKeyRecovery = try KeyHierarchy.wrap(
+            vaultKey: keys.vaultKey, with: recoveryKey, vaultID: meta.vaultID)
+        try store.write(meta: meta, items: [])
+        return recoveryKey
     }
 
     // MARK: - Password and keys
@@ -162,8 +224,16 @@ public actor VaultSession {
             next.isDirty = true
             return next
         }
+        // The stored copy of the old key is removed first: an interruption then only costs
+        // biometric unlock, never leaves a stale key behind.
+        let usedBiometrics = biometrics?.hasKey(vaultID: meta.vaultID) ?? false
+        try biometrics?.delete(vaultID: meta.vaultID)
         try store.write(meta: meta, items: items)
         replaceKeys(with: newKeys)
+        if usedBiometrics {
+            // Failing here must not hide the new recovery key: the user can enable it again.
+            try? biometrics?.save(vaultKey, vaultID: meta.vaultID)
+        }
         return recoveryKey
     }
 
@@ -230,17 +300,7 @@ public actor VaultSession {
     /// Entries whose name, username, URL or tag contains `query`, ignoring case and accents.
     /// With `tag`, only entries carrying it. Runs in memory: no index is stored.
     public func search(_ query: String, tag: String? = nil) throws -> [Entry] {
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        return try contents().entries.filter { entry in
-            let item = entry.item
-            if let tag,
-                !item.tags.contains(where: { $0.compare(tag, options: options) == .orderedSame })
-            {
-                return false
-            }
-            let fields = [item.name, item.username ?? ""] + item.urls + item.tags
-            return query.isEmpty || fields.contains { $0.range(of: query, options: options) != nil }
-        }
+        try contents().entries.filter { $0.matches(query, tag: tag) }
     }
 
     /// Tags in use, sorted.
