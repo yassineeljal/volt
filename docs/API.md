@@ -25,6 +25,8 @@ Usernames ignore case and surrounding spaces, have 3 to 254 bytes and no inner s
 
 Logout, vault and sync take `Authorization: Bearer <token>`.
 
+The server returns `id` and `vault_id` in lowercase: compare them as UUIDs, not as strings.
+
 ## Sync
 
 ### Pull: `GET /v1/sync?since=<cursor>`
@@ -63,4 +65,5 @@ nothing. A `request_id` used for another item or revision is refused (400 `reque
 - Changing the password, renewing the recovery key and rekeying change what the server stores, and
   no endpoint does it. Until then, doing so on a device leaves the server with the former data.
 - Device list, device revocation and account deletion.
+- Pruning the recorded `request_id`s: they are kept for ever.
 - Rate limiting, lockout, audit log, OpenAPI description.
