@@ -5,7 +5,7 @@ a self-hostable Go server.
 
 > **Learning project, never audited.** Do not put real secrets in it.
 
-**Status: Sprint 1 (cryptography).** The primitives and key hierarchy exist; there is no vault yet.
+**Status: Sprint 2 (vault).** Encrypted storage and the unlocked session exist; there is no app screen yet.
 
 ## Development
 

@@ -63,7 +63,18 @@ type recoveryVector struct {
 	Wrapped       string `json:"wrappedVaultKey"`
 }
 
+type itemVector struct {
+	VaultKey  string `json:"vaultKey"`
+	VaultID   string `json:"vaultID"`
+	ItemID    string `json:"itemID"`
+	Revision  uint64 `json:"revision"`
+	Plaintext string `json:"plaintext"`
+	Nonce     string `json:"nonce"`
+	Blob      string `json:"blob"`
+}
+
 type vectors struct {
+	Item      itemVector      `json:"item"`
 	Argon2id  []argonVector   `json:"argon2id"`
 	HKDF      []hkdfVector    `json:"hkdf"`
 	AEAD      []aeadVector    `json:"aead"`
@@ -119,6 +130,26 @@ func recoveryText(key []byte) string {
 		out.WriteByte(alphabet[index])
 	}
 	return out.String()
+}
+
+// canonicalItem encodes an item content as docs/FORMAT.md requires writers to: sorted keys, no
+// whitespace, no HTML or slash escaping.
+func canonicalItem() ([]byte, error) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(map[string]any{
+		"type":             "login",
+		"name":             "Café <&>",
+		"username":         "alice",
+		"password":         "p/w\"\\",
+		"urls":             []string{"https://example.com/login"},
+		"tags":             []string{"dev"},
+		"custom":           []any{map[string]any{"k": "PIN", "v": "0000", "hidden": true}},
+		"password_history": []any{map[string]any{"value": "old", "changed_at": 1767225600}},
+		"created_at":       1767225600,
+	})
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), err
 }
 
 func generate() ([]byte, error) {
@@ -205,6 +236,28 @@ func generate() ([]byte, error) {
 	}
 	v.Recovery = recoveryVector{
 		recoveryText(recovery), h(vaultID), version, h(vaultKey), h(recoveryWrapped),
+	}
+
+	itemKey, err := subkey(vaultKey, "item-enc/v1")
+	if err != nil {
+		return nil, err
+	}
+	content, err := canonicalItem()
+	if err != nil {
+		return nil, err
+	}
+	itemID, itemNonce := sequence(0xb0, 16), sequence(0x30, 24)
+	const revision = 0x0102030405
+	itemAAD := header("volt/item/v1", vaultID, version)
+	itemAAD = append(itemAAD, itemID...)
+	itemAAD = binary.BigEndian.AppendUint64(itemAAD, revision)
+	sealedItem, err := seal(itemKey, itemNonce, content, itemAAD)
+	if err != nil {
+		return nil, err
+	}
+	v.Item = itemVector{
+		h(vaultKey), h(vaultID), h(itemID), revision, h(content), h(itemNonce),
+		h(append([]byte{version}, sealedItem...)),
 	}
 
 	out, err := json.MarshalIndent(v, "", "  ")
