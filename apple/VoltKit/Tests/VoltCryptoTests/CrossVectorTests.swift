@@ -25,11 +25,18 @@ private struct Vectors: Decodable {
         let formatVersion: UInt8
     }
 
+    struct Export: Decodable {
+        let password, salt, plaintext, nonce, sealed: String
+        let memoryKiB, iterations: UInt32
+        let version: UInt8
+    }
+
     struct Item: Decodable {
         let vaultKey, vaultID, itemID, plaintext, nonce, blob: String
         let revision: UInt64
     }
 
+    let export: Export
     let item: Item
     let argon2id: [Argon]
     let hkdf: [Derivation]
@@ -130,4 +137,21 @@ private func uuid(hex: String) -> UUID {
 
     let opened = try ItemCipher.open(Data(hex: vector.blob), itemKey: key, context: context)
     #expect(try opened.data == Data(hex: vector.plaintext))
+}
+
+@Test func encryptedExportMatchesGo() throws {
+    let vector = try Vectors.load().export
+    let parameters = KDFParameters(
+        memoryKiB: vector.memoryKiB, iterations: vector.iterations, salt: Data(hex: vector.salt))
+
+    let opened = try ExportCipher.open(
+        Data(hex: vector.sealed), password: secret(hex: vector.password),
+        parameters: parameters, version: vector.version)
+    #expect(try opened.data == Data(hex: vector.plaintext))
+
+    #expect(throws: CryptoError.openFailed) {
+        try ExportCipher.open(
+            Data(hex: vector.sealed), password: secret(hex: vector.password),
+            parameters: parameters, version: vector.version + 1)
+    }
 }

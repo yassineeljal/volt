@@ -73,7 +73,19 @@ type itemVector struct {
 	Blob      string `json:"blob"`
 }
 
+type exportVector struct {
+	Password   string `json:"password"`
+	Salt       string `json:"salt"`
+	MemoryKiB  uint32 `json:"memoryKiB"`
+	Iterations uint32 `json:"iterations"`
+	Version    uint8  `json:"version"`
+	Plaintext  string `json:"plaintext"`
+	Nonce      string `json:"nonce"`
+	Sealed     string `json:"sealed"`
+}
+
 type vectors struct {
+	Export    exportVector    `json:"export"`
 	Item      itemVector      `json:"item"`
 	Argon2id  []argonVector   `json:"argon2id"`
 	HKDF      []hkdfVector    `json:"hkdf"`
@@ -173,7 +185,7 @@ func generate() ([]byte, error) {
 	}
 
 	input := sequence(7, 32)
-	for _, info := range []string{"vk-wrap/v1", "auth/v1", "item-enc/v1", "recovery/v1"} {
+	for _, info := range []string{"vk-wrap/v1", "auth/v1", "item-enc/v1", "recovery/v1", "export/v1"} {
 		out, err := subkey(input, info)
 		if err != nil {
 			return nil, err
@@ -258,6 +270,27 @@ func generate() ([]byte, error) {
 	v.Item = itemVector{
 		h(vaultKey), h(vaultID), h(itemID), revision, h(content), h(itemNonce),
 		h(append([]byte{version}, sealedItem...)),
+	}
+
+	exportPassword, exportSalt := []byte("an export password"), sequence(0x50, 16)
+	exportRoot := argon2.IDKey(exportPassword, exportSalt, iterations, memory, 1, 32)
+	exportKey, err := subkey(exportRoot, "export/v1")
+	if err != nil {
+		return nil, err
+	}
+	const exportVersion = 1
+	exportAAD := append([]byte("volt/export/v1"), exportVersion, 1) // version, Argon2id v1.3
+	exportAAD = binary.BigEndian.AppendUint32(exportAAD, memory)
+	exportAAD = binary.BigEndian.AppendUint32(exportAAD, iterations)
+	exportAAD = append(exportAAD, 1) // parallelism
+	exportContent, exportNonce := []byte(`{"items":[]}`), sequence(0x60, 24)
+	exportSealed, err := seal(exportKey, exportNonce, exportContent, exportAAD)
+	if err != nil {
+		return nil, err
+	}
+	v.Export = exportVector{
+		h(exportPassword), h(exportSalt), memory, iterations, exportVersion,
+		h(exportContent), h(exportNonce), h(exportSealed),
 	}
 
 	out, err := json.MarshalIndent(v, "", "  ")
