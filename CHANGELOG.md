@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+- A deletion is authenticated: a tombstone is sealed with a deleted byte in its AAD. Tombstones
+  made by earlier builds no longer verify.
+
 ### Added
+- Sync server: accounts, login with device tokens, password reset with the recovery key, push and
+  pull with a per-account cursor and optimistic concurrency, on PostgreSQL. See `docs/API.md`.
 - Repository foundations: Go server (`/healthz`), `VoltKit` package, generated Xcode project,
   CI, ADRs 001 to 011, threat model and format v0.
 - `VoltCrypto`: Argon2id with bounds and calibration, XChaCha20-Poly1305 with AAD, HKDF

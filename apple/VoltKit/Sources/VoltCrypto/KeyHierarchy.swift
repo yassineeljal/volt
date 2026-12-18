@@ -38,6 +38,13 @@ public enum KeyHierarchy {
         )
     }
 
+    /// Sent to the sync server to reset a forgotten password from a new device. It does not open
+    /// the vault: that takes the recovery key itself.
+    public static func recoveryAuthenticationKey(for recoveryKey: RecoveryKey) throws -> SecretBytes
+    {
+        try Subkey.recoveryAuthentication.derive(from: recoveryKey.secret)
+    }
+
     public static func generateVaultKey() -> SecretBytes {
         .random(count: Libsodium.keyCount)
     }

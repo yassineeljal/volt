@@ -71,6 +71,8 @@ type itemVector struct {
 	Plaintext string `json:"plaintext"`
 	Nonce     string `json:"nonce"`
 	Blob      string `json:"blob"`
+	// Tombstone is the same content sealed as a deleted item.
+	Tombstone string `json:"tombstone"`
 }
 
 type exportVector struct {
@@ -84,6 +86,11 @@ type exportVector struct {
 	Sealed     string `json:"sealed"`
 }
 
+type recoveryAuthVector struct {
+	Formatted string `json:"formatted"`
+	Key       string `json:"key"`
+}
+
 type vectors struct {
 	Export    exportVector    `json:"export"`
 	Item      itemVector      `json:"item"`
@@ -92,6 +99,8 @@ type vectors struct {
 	AEAD      []aeadVector    `json:"aead"`
 	Hierarchy hierarchyVector `json:"hierarchy"`
 	Recovery  recoveryVector  `json:"recovery"`
+
+	RecoveryAuth recoveryAuthVector `json:"recoveryAuth"`
 }
 
 // sequence returns n predictable bytes. Test data only, never a real secret.
@@ -185,7 +194,7 @@ func generate() ([]byte, error) {
 	}
 
 	input := sequence(7, 32)
-	for _, info := range []string{"vk-wrap/v1", "auth/v1", "item-enc/v1", "recovery/v1", "export/v1"} {
+	for _, info := range []string{"vk-wrap/v1", "auth/v1", "item-enc/v1", "recovery/v1", "recovery-auth/v1", "export/v1"} {
 		out, err := subkey(input, info)
 		if err != nil {
 			return nil, err
@@ -250,6 +259,12 @@ func generate() ([]byte, error) {
 		recoveryText(recovery), h(vaultID), version, h(vaultKey), h(recoveryWrapped),
 	}
 
+	recoveryAuthKey, err := subkey(recovery, "recovery-auth/v1")
+	if err != nil {
+		return nil, err
+	}
+	v.RecoveryAuth = recoveryAuthVector{recoveryText(recovery), h(recoveryAuthKey)}
+
 	itemKey, err := subkey(vaultKey, "item-enc/v1")
 	if err != nil {
 		return nil, err
@@ -267,9 +282,15 @@ func generate() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	tombstoneAAD := append(bytes.Clone(itemAAD), 1) // deleted
+	tombstone, err := seal(itemKey, itemNonce, content, tombstoneAAD)
+	if err != nil {
+		return nil, err
+	}
 	v.Item = itemVector{
 		h(vaultKey), h(vaultID), h(itemID), revision, h(content), h(itemNonce),
 		h(append([]byte{version}, sealedItem...)),
+		h(append([]byte{version}, tombstone...)),
 	}
 
 	exportPassword, exportSalt := []byte("an export password"), sequence(0x50, 16)

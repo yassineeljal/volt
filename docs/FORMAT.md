@@ -11,6 +11,7 @@ KEK ── HKDF(info="vk-wrap/v1")  → wrapping key, wraps the VK (32 random by
 KEK ── HKDF(info="auth/v1")     → authentication key, sent to the server
 VK  ── HKDF(info="item-enc/v1") → item key
 recovery key (16 random bytes) ── HKDF(info="recovery/v1") → wraps a second copy of the VK
+                              └─ HKDF(info="recovery-auth/v1") → sent to the server to reset
 export password ─Argon2id→ 32 B ── HKDF(info="export/v1") → key of an encrypted export
 ```
 
@@ -38,6 +39,7 @@ is `nonce (24) ‖ ciphertext ‖ tag (16)`.
 | Wrapped VK | sealed box | `"volt/vk-wrap/v1"` ‖ vault_id ‖ format_version ‖ alg ‖ m ‖ t ‖ p |
 | Recovery copy of the VK | sealed box | `"volt/vk-recovery/v1"` ‖ vault_id ‖ format_version |
 | Item | format_version ‖ sealed box | `"volt/item/v1"` ‖ vault_id ‖ format_version ‖ item_id ‖ rev |
+| Tombstone | format_version ‖ sealed box | the item AAD ‖ deleted |
 | Encrypted export | sealed box | `"volt/export/v1"` ‖ version ‖ alg ‖ m ‖ t ‖ p |
 
 AAD encoding: the label in ASCII without terminator, then fixed-width fields.
@@ -52,6 +54,7 @@ AAD encoding: the label in ASCII without terminator, then fixed-width fields.
 | p | u8 |
 | item_id | 16 raw bytes of the UUID |
 | rev | u64 big-endian |
+| deleted | u8, 1. Only present for a tombstone |
 
 The item key is derived from the VK (`item-enc/v1`). The first byte of an item blob is the format
 version; it is also in the AAD.
@@ -124,14 +127,16 @@ Exports carry no item id and no revision: importing adds new items.
 ## Revisions
 
 `rev` starts at 1 and the client increments it on every change. Each change seals the content
-again, because `rev` is in the AAD. The server (not built yet) must store the client's `rev`
+again, because `rev` is in the AAD. The server stores the client's `rev`
 unchanged: it accepts a push only if `base_rev` equals the stored revision and `rev` is greater.
 Its own ordering uses a separate sequence number.
 
 ## Local storage
 
 Item id, `rev`, update date and the deleted and dirty flags are stored in clear. A deleted item
-stays as a tombstone that keeps its encrypted content. On iOS the files use complete data
+stays as a tombstone that keeps its encrypted content, sealed again
+with the deleted byte. A client accepts a deletion received from a server only if the blob opens as
+a tombstone. A damaged item is deleted with a tombstone sealed over no content. On iOS the files use complete data
 protection. They are included in device backups: everything sensitive in them is encrypted.
 
 ## Compatibility
@@ -143,13 +148,3 @@ version, because an older app would drop it when saving.
 
 `make vectors` regenerates
 `apple/VoltKit/Tests/VoltCryptoTests/Resources/test-vectors.json`.
-
-## Open questions (to settle before writing the related code)
-
-All for sprint 5:
-
-1. **`deleted` is not authenticated**: a malicious server can forge a deletion.
-2. **Second device**: `vault_id` is missing from `GET /v1/vault` and from the `accounts` table,
-   although the AAD requires it.
-3. **Recovery with sync**: without the password there is no `authKey`, so no access to the server
-   from a new device.
