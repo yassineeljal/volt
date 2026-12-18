@@ -5,7 +5,10 @@ As of Sprint 4, the on-device ones exist: encryption with AAD, KDF floor and cei
 protection, auto-lock, password after a reboot or 14 days, `biometryCurrentSet`, masked fields,
 expiring local clipboard, a cover in the app switcher, and the master password asked again before
 an export. An export is written to a protected temporary file while the user chooses where to save
-it, then deleted; also on lock and at launch. Sync and AutoFill do not exist yet.
+it, then deleted; also on lock and at launch. The server
+stores hashed authentication keys and hashed tokens, and answers a made-up salt for unknown
+accounts. It has no rate limiting, lockout or TLS yet, and the app does not sync. AutoFill does not
+exist yet.
 
 ## Assets
 
@@ -36,6 +39,10 @@ Item contents, master password, vault key (VK), recovery key, metadata (number o
 - Replay of an old blob version by a malicious server (only mitigated: the client remembers
   the highest revision seen).
 - Traffic metadata analysis.
+- Signing up with a taken username answers that it exists.
+- The made-up salt of an unknown account comes with default KDF parameters: an account that chose
+  others can be told apart.
+- Anyone who can reach the server can create an account, with no storage quota.
 - A Swift `String` cannot be reliably wiped.
 - A cleartext export, and the files imported from other managers, once outside the app. The app
   warns and asks to delete them, and cannot do it itself.

@@ -6,7 +6,8 @@ import (
 	"testing"
 )
 
-func TestHealthz(t *testing.T) {
+// These requests never reach the database.
+func TestRequestsRejectedBeforeTheDatabase(t *testing.T) {
 	tests := []struct {
 		name   string
 		method string
@@ -16,8 +17,10 @@ func TestHealthz(t *testing.T) {
 		{"healthz", http.MethodGet, "/healthz", http.StatusOK},
 		{"wrong method", http.MethodPost, "/healthz", http.StatusMethodNotAllowed},
 		{"unknown route", http.MethodGet, "/nope", http.StatusNotFound},
+		{"no token", http.MethodGet, "/v1/vault", http.StatusUnauthorized},
+		{"no user", http.MethodGet, "/v1/prelogin", http.StatusBadRequest},
 	}
-	handler := NewHandler()
+	handler := NewHandler(nil, nil)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
