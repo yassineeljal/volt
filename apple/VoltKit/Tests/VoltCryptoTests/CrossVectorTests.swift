@@ -25,6 +25,12 @@ private struct Vectors: Decodable {
         let formatVersion: UInt8
     }
 
+    struct Item: Decodable {
+        let vaultKey, vaultID, itemID, plaintext, nonce, blob: String
+        let revision: UInt64
+    }
+
+    let item: Item
     let argon2id: [Argon]
     let hkdf: [Derivation]
     let aead: [Box]
@@ -108,4 +114,20 @@ private func uuid(hex: String) -> UUID {
         Data(hex: vector.wrappedVaultKey), with: recovery, vaultID: uuid(hex: vector.vaultID),
         formatVersion: vector.formatVersion)
     #expect(try vaultKey.data == Data(hex: vector.vaultKey))
+}
+
+@Test func itemBlobMatchesGoInBothDirections() throws {
+    let vector = try Vectors.load().item
+    let key = try Subkey.itemEncryption.derive(from: secret(hex: vector.vaultKey))
+    let context = ItemContext(
+        vaultID: uuid(hex: vector.vaultID), itemID: uuid(hex: vector.itemID),
+        revision: vector.revision)
+
+    let blob = try ItemCipher.seal(
+        secret(hex: vector.plaintext), itemKey: key, nonce: Data(hex: vector.nonce),
+        context: context)
+    #expect(blob == Data(hex: vector.blob))
+
+    let opened = try ItemCipher.open(Data(hex: vector.blob), itemKey: key, context: context)
+    #expect(try opened.data == Data(hex: vector.plaintext))
 }

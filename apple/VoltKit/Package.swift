@@ -26,6 +26,7 @@ let package = Package(
             dependencies: ["VoltCrypto"],
             resources: [.copy("Resources")]
         ),
+        .testTarget(name: "VoltVaultTests", dependencies: ["VoltVault", "VoltCrypto"]),
     ],
     swiftLanguageModes: [.v6]
 )

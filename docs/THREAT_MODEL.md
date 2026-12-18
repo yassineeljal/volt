@@ -1,8 +1,9 @@
 # Threat model (v0)
 
 Learning project, never audited. This document describes the **planned** protections.
-As of Sprint 1, only the cryptographic ones in `VoltCrypto` exist: AEAD, AAD binding of the
-wrapped keys, KDF floor and ceiling. Nothing uses them yet.
+As of Sprint 2, the cryptographic ones exist (AEAD, AAD binding of the wrapped keys and items, KDF
+floor and ceiling) and `VoltVault` uses them, with file protection on iOS. No app screen or server
+uses the vault yet.
 
 ## Assets
 
