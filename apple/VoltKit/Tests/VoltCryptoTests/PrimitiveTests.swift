@@ -84,8 +84,8 @@ struct Device: Sendable {
 }
 
 private let devices: [Device] = [
-    Device(nanosecondsPerKiB: 0, memoryKiB: 64 * 1024, iterations: 20),
-    Device(nanosecondsPerKiB: 100, memoryKiB: 64 * 1024, iterations: 20),
+    Device(nanosecondsPerKiB: 0, memoryKiB: 64 * 1024, iterations: 10),
+    Device(nanosecondsPerKiB: 100, memoryKiB: 64 * 1024, iterations: 10),
     Device(nanosecondsPerKiB: 1000, memoryKiB: 64 * 1024, iterations: 7),
     Device(nanosecondsPerKiB: 10_000, memoryKiB: 20736, iterations: 2),
     Device(nanosecondsPerKiB: 1_000_000, memoryKiB: 19 * 1024, iterations: 2),

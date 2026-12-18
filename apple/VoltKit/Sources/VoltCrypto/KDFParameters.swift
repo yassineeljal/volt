@@ -10,8 +10,8 @@ public struct KDFParameters: Equatable, Sendable {
     public static let minimumMemoryKiB: UInt32 = 19 * 1024
     public static let minimumIterations: UInt32 = 2
     /// Ceiling so that forged parameters cannot exhaust the device.
-    public static let maximumMemoryKiB: UInt32 = 1024 * 1024
-    public static let maximumIterations: UInt32 = 20
+    public static let maximumMemoryKiB: UInt32 = 256 * 1024
+    public static let maximumIterations: UInt32 = 10
     public static let defaultMemoryKiB: UInt32 = 64 * 1024
     public static let defaultIterations: UInt32 = 3
     public static let saltCount = 16

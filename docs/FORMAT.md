@@ -19,8 +19,8 @@ HKDF is HKDF-SHA256 with an empty salt and a 32-byte output.
 
 | Parameter | Default | Floor | Ceiling |
 |---|---|---|---|
-| Argon2id v1.3 memory `m` | 64 MiB | 19 MiB | 1 GiB |
-| Argon2id iterations `t` | 3 | 2 | 20 |
+| Argon2id v1.3 memory `m` | 64 MiB | 19 MiB | 256 MiB |
+| Argon2id iterations `t` | 3 | 2 | 10 |
 | Argon2id parallelism `p` | 1 | 1 | 1 |
 | Salt | 16 random bytes | | |
 
