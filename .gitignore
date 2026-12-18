@@ -1,0 +1,20 @@
+.DS_Store
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj
+xcuserdata/
+# Go
+/server/bin/
+*.test
+*.out
+coverage.*
+# Secrets
+.env
+.env.*
+*.p8
+*.p12
+*.mobileprovision
+# Local tools
+.claude/settings.local.json

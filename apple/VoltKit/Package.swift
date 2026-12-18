@@ -1,0 +1,30 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "VoltKit",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [
+        .library(name: "VoltCrypto", targets: ["VoltCrypto"]),
+        .library(name: "VoltVault", targets: ["VoltVault"]),
+        .library(name: "VoltSync", targets: ["VoltSync"]),
+        .library(name: "VoltTools", targets: ["VoltTools"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.12.0")
+    ],
+    targets: [
+        .target(
+            name: "VoltCrypto",
+            dependencies: [
+                .product(name: "Sodium", package: "swift-sodium"),
+                .product(name: "Clibsodium", package: "swift-sodium"),
+            ]
+        ),
+        .target(name: "VoltVault", dependencies: ["VoltCrypto"]),
+        .target(name: "VoltSync", dependencies: ["VoltVault"]),
+        .target(name: "VoltTools"),
+        .testTarget(name: "VoltCryptoTests", dependencies: ["VoltCrypto"]),
+    ],
+    swiftLanguageModes: [.v6]
+)

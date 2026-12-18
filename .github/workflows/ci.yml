@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Vet and test
+        run: make test-go
+      - name: Check go mod tidy
+        run: |
+          (cd server && go mod tidy)
+          (cd tools/vectors && go mod tidy)
+          git diff --exit-code
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          working-directory: server
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+          working-directory: tools/vectors
+          args: --config ../../server/.golangci.yml
+      - name: govulncheck
+        working-directory: server
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  apple:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools
+        run: brew install xcodegen swiftlint
+      - name: Lint
+        run: |
+          swiftlint --strict
+          swift format lint --strict --recursive apple/VoltKit/Sources apple/VoltKit/Tests apple/VoltKit/Package.swift apple/Volt apple/VoltAutoFill
+      - name: VoltKit tests
+        run: make test-swift
+      - name: Build the app
+        run: make app

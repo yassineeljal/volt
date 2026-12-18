@@ -1,0 +1,5 @@
+excluded:
+  - "**/.build"
+  - apple/VoltKit/.build
+disabled_rules:
+  - trailing_comma # handled by swift format

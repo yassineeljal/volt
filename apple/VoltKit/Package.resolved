@@ -1,0 +1,15 @@
+{
+  "originHash" : "cac6130b8d5afb0653c199d7266f6dad7a9e0cf923d846885ecd947085183bce",
+  "pins" : [
+    {
+      "identity" : "swift-sodium",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jedisct1/swift-sodium.git",
+      "state" : {
+        "revision" : "19d6edbb70bce36891993518cd399a043153007a",
+        "version" : "0.12.0"
+      }
+    }
+  ],
+  "version" : 3
+}
